@@ -47,6 +47,9 @@ class GroqProvider(AIProvider):
                         "arguments": json.loads(tc.function.arguments) if isinstance(tc.function.arguments, str) else tc.function.arguments
                     })
 
+            if not (choice.content or "").strip() and not parsed_tool_calls:
+                raise ValueError("Groq returned empty content")
+
             return {
                 "content": choice.content or "",
                 "tool_calls": parsed_tool_calls,
@@ -56,37 +59,44 @@ class GroqProvider(AIProvider):
         except Exception as e:
             err_str = str(e)
             logger.warning(f"Groq primary call error: {err_str[:120]}")
-            
-            # Fast fallback if 429 rate limit or model error
-            if "429" in err_str or "model_not_found" in err_str or "404" in err_str:
-                # Try fallback model without heavy tools if needed
-                fallback_model = "qwen/qwen3.8-27b"
-                logger.info(f"Retrying quickly with fallback {fallback_model} (no sleep)...")
-                kwargs["model"] = fallback_model
-                kwargs["max_tokens"] = 800
-                # لا نحذف الأدوات أبداً — إذا كان TPM exhausted مع الأدوات، نرمي Exception
-                # ليعالجها الـ orchestrator ويرسلها لمزود آخر أكثر موثوقية (Claude)
-                if "tpm" in err_str.lower() or "token" in err_str.lower():
-                    logger.warning("Groq TPM exhausted with tools — raising for orchestrator fallback to Claude/OpenAI")
-                    raise e
-                try:
-                    response = await self.client.chat.completions.create(**kwargs)
-                    choice = response.choices[0].message
-                    parsed_tool_calls = []
-                    if choice.tool_calls:
-                        for tc in choice.tool_calls:
-                            parsed_tool_calls.append({
-                                "id": tc.id,
-                                "name": tc.function.name,
-                                "arguments": json.loads(tc.function.arguments) if isinstance(tc.function.arguments, str) else tc.function.arguments
-                            })
-                    return {
-                        "content": choice.content or "",
-                        "tool_calls": parsed_tool_calls,
-                        "provider": "groq",
-                        "model": fallback_model
-                    }
-                except Exception as e2:
-                    logger.error(f"Groq fallback model error: {e2}")
-                    raise e2
+
+            # Fast fallback if 413 (payload/TPM too large), 429 rate limit, empty response, or model error
+            if any(code in err_str for code in ("413", "429", "model_not_found", "404", "rate_limit_exceeded", "empty content")):
+                # تقليص التاريخ عند تجاوز حد الرموز (TPM 8000) وتجربة نماذج Groq غير الاستنتاجية السريعة
+                compact_msgs = messages
+                if len(messages) > 5:
+                    compact_msgs = [messages[0]] + messages[-4:]
+                for fallback_model in ("allam-2-7b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"):
+                    try:
+                        logger.info(f"Groq retrying quickly with {fallback_model} (compact={len(compact_msgs)} msgs)...")
+                        fb_kwargs = {
+                            "model": fallback_model,
+                            "messages": compact_msgs,
+                            "temperature": temperature,
+                            "max_tokens": 1200,
+                        }
+                        if tools and len(tools) > 0 and "413" not in err_str:
+                            fb_kwargs["tools"] = tools
+                            fb_kwargs["tool_choice"] = "auto"
+                        response = await self.client.chat.completions.create(**fb_kwargs)
+                        choice = response.choices[0].message
+                        parsed_tool_calls = []
+                        if choice.tool_calls:
+                            for tc in choice.tool_calls:
+                                parsed_tool_calls.append({
+                                    "id": tc.id,
+                                    "name": tc.function.name,
+                                    "arguments": json.loads(tc.function.arguments) if isinstance(tc.function.arguments, str) else tc.function.arguments
+                                })
+                        if not (choice.content or "").strip() and not parsed_tool_calls:
+                            continue
+                        return {
+                            "content": choice.content or "",
+                            "tool_calls": parsed_tool_calls,
+                            "provider": "groq",
+                            "model": fallback_model
+                        }
+                    except Exception as e2:
+                        logger.warning(f"Groq fallback model {fallback_model} error: {str(e2)[:120]}")
+                        continue
             raise e

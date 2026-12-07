@@ -200,17 +200,25 @@ class GeminiProvider(AIProvider):
             payload["tools"] = [{"function_declarations": function_declarations}]
 
         async with httpx.AsyncClient(timeout=20.0) as client:
+            active_model = self.model_name
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent?key={self.api_key}"
             resp = await client.post(url, json=payload)
 
-            # فالباك تلقائي فائق السرعة بين النماذج النشطة والمتاحة
-            fallback_models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-3.1-flash-lite"]
-            tried = {self.model_name}
+            # فالباك تلقائي سريع بين النماذج الحية المتاحة بدون تغيير النموذج الأساسي بشكل دائم
+            fallback_models = [
+                "gemini-3.5-flash-lite",
+                "gemini-3.5-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-2.5-flash",
+                "gemini-3-flash-preview",
+                "gemini-3.1-flash-lite",
+            ]
+            tried = {active_model}
             while resp.status_code in (404, 400, 429, 503) and len(tried) < len(fallback_models):
-                err_text = resp.text or ""
                 for fb in fallback_models:
                     if fb not in tried:
-                        logger.warning(f"Gemini model {self.model_name} failed ({resp.status_code}) — trying {fb}")
-                        self.model_name = fb
+                        logger.warning(f"Gemini model {active_model} failed ({resp.status_code}) — trying {fb}")
+                        active_model = fb
                         tried.add(fb)
                         url = f"https://generativelanguage.googleapis.com/v1beta/models/{fb}:generateContent?key={self.api_key}"
                         try:
@@ -223,8 +231,10 @@ class GeminiProvider(AIProvider):
                     break
 
             if resp.status_code != 200:
-                logger.error(f"Gemini API error: {resp.status_code} - {resp.text}")
-                raise RuntimeError(f"Gemini API returned {resp.status_code}: {resp.text}")
+                logger.error(f"Gemini API error ({active_model}): {resp.status_code} - {resp.text[:250]}")
+                raise RuntimeError(f"Gemini API returned {resp.status_code}: {resp.text[:250]}")
+
+            self._last_used_model = active_model
 
             data = resp.json()
             candidates = data.get("candidates", [])

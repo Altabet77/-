@@ -246,7 +246,7 @@ _ROUTING_MAP: Dict[str, List[str]] = {
     "arabic_complex":   ["qwen", "gemini", "claude", "groq", "openai", "duckai"],
     "creative":         ["qwen", "gemini", "claude", "openai", "groq", "duckai"],
     "deep_analysis":    ["qwen", "gemini", "claude", "openai", "groq", "duckai"],
-    "fast_chat":        ["groq", "gemini", "qwen", "claude", "duckai", "openai"],
+    "fast_chat":        ["gemini", "qwen", "groq", "duckai", "claude", "openai"],
     # التحكم بالنظام وفتح التطبيقات: Gemini و Qwen أولاً
     "system_control":   ["gemini", "qwen", "claude", "groq", "openai"],
     "general":          ["gemini", "qwen", "groq", "claude", "duckai", "openai"],
@@ -726,6 +726,18 @@ class AIOrchestrator:
         reply_text = ""
         response: Dict[str, Any] = {}
 
+        # تقليل حجم التوكنز للمحادثات العامة والسريعة البسيطة التي لا تحتاج أدوات
+        _action_hints = (
+            "افتح", "شغل", "ارسم", "عدّل", "عدل", "صورة", "ابحث", "شوف", "اقرأ",
+            "احفظ", "تذكر", "صوت", "سرعة", "ملف", "مجلد", "امر", "أمر", "كود",
+            "open", "run", "draw", "edit", "search", "youtube", "spotify", "http",
+        )
+        needs_tools_hint = any(h in user_text.lower() for h in _action_hints)
+        if has_visual_media or (task_info.get("type") in ("fast_chat", "general") and not needs_tools_hint):
+            use_tools = None
+        else:
+            use_tools = available_tools
+
         for iteration in range(self.MAX_TOOL_ITERATIONS):
             logger.info(
                 f"Orchestrator iteration {iteration + 1}/{self.MAX_TOOL_ITERATIONS} "
@@ -735,7 +747,7 @@ class AIOrchestrator:
             try:
                 response = await provider.generate_response(
                     messages=messages,
-                    tools=available_tools if not has_visual_media else None,
+                    tools=use_tools,
                     temperature=0.6,
                 )
             except Exception as e:
@@ -765,9 +777,9 @@ class AIOrchestrator:
                         "routing_reason": routing_reason,
                     }
 
-                # Fallback للنماذج البديلة
+                # Fallback للنماذج البديلة (تشمل duckai المجاني كصمام أمان)
                 fallback_candidates = [
-                    p_name for p_name in ["groq", "gemini", "claude", "openai", "qwen"]
+                    p_name for p_name in ["gemini", "groq", "qwen", "claude", "openai", "duckai"]
                     if p_name in self.providers and self.providers[p_name] != provider
                 ]
                 fallback_success = False
@@ -775,9 +787,10 @@ class AIOrchestrator:
                     try:
                         logger.info(f"Switching to fallback provider: {fb_name}")
                         provider = self.providers[fb_name]
+                        fb_tools = None if fb_name == "duckai" else use_tools
                         response = await provider.generate_response(
                             messages=messages,
-                            tools=available_tools,
+                            tools=fb_tools,
                             temperature=0.6,
                         )
                         routing_reason += f" ← تحويل طارئ لـ {_MODEL_LABELS.get(fb_name, fb_name)}"
@@ -785,6 +798,24 @@ class AIOrchestrator:
                         break
                     except Exception as fb_err:
                         logger.warning(f"Fallback to {fb_name} failed: {fb_err}")
+
+                # إن فشلت جميع المحاولات مع السياق الطويل/الأدوات، نحاول طلباً مختصراً بدون أدوات حتى لا يرى المستخدم خطأ
+                if not fallback_success and len(messages) >= 2:
+                    compact_messages = [messages[0], messages[-1]]
+                    for fb_name in ["gemini", "groq", "duckai"]:
+                        if fb_name in self.providers:
+                            try:
+                                logger.info(f"Emergency compact fallback -> {fb_name}")
+                                provider = self.providers[fb_name]
+                                response = await provider.generate_response(
+                                    messages=compact_messages,
+                                    tools=None,
+                                    temperature=0.6,
+                                )
+                                fallback_success = True
+                                break
+                            except Exception as e_comp:
+                                logger.warning(f"Compact fallback {fb_name} failed: {e_comp}")
 
                 if not fallback_success:
                     if all_tool_calls_executed:
@@ -920,7 +951,8 @@ class AIOrchestrator:
         img_tools = [tc for tc in all_tool_calls_executed if tc.get("name") in ["generate_image", "generate_ai_image", "imagine_image", "edit_image"]]
         if img_tools:
             import re
-            # تنظيف أي روابط صور وهمية أو غير مكتملة
+            # تنظيف أي روابط صور وهمية أو غير مكتملة بالكامل
+            reply_text = re.sub(r'!\[[^\]]*\]\(https?://image\.pollinations\.ai/[^)]*\)', '', reply_text).strip()
             reply_text = re.sub(r'https?://image\.pollinations\.ai/[^\s)]+', '', reply_text).strip()
             reply_text = re.sub(r'!\[.*?\]\(image_url\)', '', reply_text).strip()
 
@@ -942,8 +974,9 @@ class AIOrchestrator:
                 import re
                 clean_prompt = user_text
                 for kw in [
-                    "ارسم لي صوره", "ارسم لي صورة", "ارسم لي", "ارسم صوره", "ارسم صورة", "ارسم",
-                    "تخيل لي", "تخيل المشهد", "تخيل أن", "تخيل", "صور لي", "صورة لـ", "بدي صورة",
+                    "ارسملي صوره", "ارسملي صورة", "ارسم لي صوره", "ارسم لي صورة",
+                    "ارسملي", "ارسميلي", "ارسم لي", "ارسم صوره", "ارسم صورة", "ارسمي", "ارسم",
+                    "تخيل لي", "تخيل المشهد", "تخيل أن", "تخيل", "صور لي", "صورلي", "صورة لـ", "بدي صورة",
                     "أريد صورة", "اعمل صورة", "رسمة", "وريني صورة", "imagine"
                 ]:
                     clean_prompt = clean_prompt.replace(kw, "").strip()
@@ -957,6 +990,8 @@ class AIOrchestrator:
                 img_url = img_res.get("image_url") or img_res.get("direct_url")
                 if img_url:
                     # تنظيف أي روابط صور وهمية قد يكون النموذج كتبها من تلقاء نفسه
+                    reply_text = re.sub(r'!\[[^\]]*\]\(https?://image\.pollinations\.ai/[^)]*\)', '', reply_text).strip()
+                    reply_text = re.sub(r'https?://image\.pollinations\.ai/[^\s)]+', '', reply_text).strip()
                     reply_text = re.sub(r'!\[.*?\]\(/static/generated/.*?\)', '', reply_text).strip()
                     reply_text = re.sub(r'/static/generated/samir_art_\d+\.(?:jpg|png)', '', reply_text).strip()
                     reply_text += f"\n\n![{clean_prompt}]({img_url})"
