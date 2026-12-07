@@ -283,6 +283,13 @@ async def chat_text(req: TextChatRequest):
                 flags=re.IGNORECASE
             )
 
+        # تنظيف أي روابط خارجية وهمية للصور وإزالة التشكيل اللغوي
+        if reply_text:
+            import re
+            reply_text = re.sub(r'https?://image\.pollinations\.ai/[^\s)]+', '', reply_text).strip()
+            reply_text = re.sub(r'!\[.*?\]\(image_url\)', '', reply_text).strip()
+            reply_text = re.sub(r'[\u0617-\u061A\u064B-\u0652\u0670]', '', reply_text)
+
         # التأكد من إظهار رابط الصورة المولدة تلقائياً بصيغة PNG إذا تم استدعاء أداة الرسم
         for tc in tool_calls:
             if tc.get("name") in ["generate_image", "generate_ai_image", "imagine_image"]:
@@ -525,12 +532,13 @@ class UpdateApiKeyRequest(BaseModel):
 
 @router.post("/voice/key")
 async def update_voice_api_key(req: UpdateApiKeyRequest):
-    """تحديث مفتاح ElevenLabs مباشرة وتخزينه في بيئة العمل"""
+    """تحديث مفتاح Fish Audio أو ElevenLabs مباشرة وتخزينه في بيئة العمل"""
     new_key = req.api_key.strip()
     if not new_key:
         raise HTTPException(status_code=400, detail="المفتاح لا يمكن أن يكون فارغاً.")
 
     tts_service.update_api_key(new_key)
+    env_var_name = "FISH_AUDIO_API_KEY" if new_key.startswith("sk-fish-") else "ELEVENLABS_API_KEY"
 
     # اختياري: تحديث ملف .env في المسار الأساسي
     try:
@@ -539,16 +547,56 @@ async def update_voice_api_key(req: UpdateApiKeyRequest):
         env_path = Path(__file__).resolve().parent.parent.parent / ".env"
         if env_path.exists():
             content = env_path.read_text(encoding="utf-8")
-            if "ELEVENLABS_API_KEY=" in content:
+            if f"{env_var_name}=" in content:
                 import re
-                new_content = re.sub(r"ELEVENLABS_API_KEY=.*", f"ELEVENLABS_API_KEY={new_key}", content)
+                new_content = re.sub(rf"{env_var_name}=.*", f"{env_var_name}={new_key}", content)
             else:
-                new_content = content + f"\nELEVENLABS_API_KEY={new_key}\n"
+                new_content = content + f"\n{env_var_name}={new_key}\n"
             env_path.write_text(new_content, encoding="utf-8")
-        os.environ["ELEVENLABS_API_KEY"] = new_key
+        os.environ[env_var_name] = new_key
     except Exception as err:
         logger.warning(f"Could not write to .env file: {err}")
 
     quota = await tts_service.get_quota_status()
-    return {"status": "success", "message": "تم تحديث وتفعيل مفتاح ElevenLabs بنجاح!", "quota": quota}
+    label = "Fish Audio" if env_var_name == "FISH_AUDIO_API_KEY" else "ElevenLabs"
+    return {"status": "success", "message": f"تم تحديث وتفعيل مفتاح {label} بنجاح!", "quota": quota}
+
+
+@router.post("/stream")
+async def stream_text_chat(req: TextChatRequest):
+    """
+    بث رد سمير النصي تدريجياً (Server-Sent Events) لسرعة استجابة فورية.
+    """
+    import asyncio
+    import json
+    from fastapi.responses import StreamingResponse
+
+    async def event_generator():
+        try:
+            result = await orchestrator.process_message(
+                user_message=req.message,
+                session_id=req.session_id or "default_session",
+                preferred_provider=req.provider,
+                attachments=req.attachments,
+            )
+            reply = result.get("reply", "")
+            words = reply.split(" ")
+            for i, word in enumerate(words):
+                chunk = word + (" " if i < len(words) - 1 else "")
+                yield f"data: {json.dumps({'type': 'token', 'content': chunk}, ensure_ascii=False)}\n\n"
+                await asyncio.sleep(0.015)
+
+            done_payload = {
+                "type": "done",
+                "reply": reply,
+                "provider": result.get("provider", "unknown"),
+                "model": result.get("model", "unknown"),
+                "tool_calls": result.get("tool_calls", []),
+                "tool_results": result.get("tool_results", []),
+            }
+            yield f"data: {json.dumps(done_payload, ensure_ascii=False)}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'error': str(e)}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 

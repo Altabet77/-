@@ -128,16 +128,15 @@ class DuckAIProvider(AIProvider):
         try:
             logger.info(f"Calling DuckAI (duck.ai) — model: {self.model}")
 
-            # تشغيل الاستدعاء المتزامن في thread pool حتى لا يتجمد السيرفر
+            # تشغيل الاستدعاء المتزامن في thread pool مع حماية timeout سريعة (5 ثوانٍ)
             loop = asyncio.get_event_loop()
-            response_text = await loop.run_in_executor(
-                _duck_executor,
-                self._sync_chat,
-                prompt,
+            response_text = await asyncio.wait_for(
+                loop.run_in_executor(_duck_executor, self._sync_chat, prompt),
+                timeout=5.0
             )
 
             if not response_text or not response_text.strip():
-                response_text = "عذراً، لم أتلقَّ رداً من duck.ai. أعد المحاولة."
+                raise ValueError("DuckAI returned empty response")
 
             return {
                 "content": response_text.strip(),

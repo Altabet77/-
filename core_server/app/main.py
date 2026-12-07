@@ -42,6 +42,8 @@ import app.tools.calendar_tool          # إدارة المواعيد والجد
 import app.tools.business_metrics_tool  # Stripe + Analytics + Instagram — التقرير الصباحي
 import app.tools.terminal_tool           # تشغيل أوامر Terminal / PowerShell / Python بأمان
 import app.tools.link_inspector_tool     # فحص ودخول روابط إنستغرام ويوتيوب والويب
+import app.tools.self_evolution_tool     # التطوير الذاتي وتغيير ثيم وواجهة سمير ديناميكياً
+import app.tools.video_studio_tool       # استوديو إنتاج ومونتاج الفيديو بالذكاء الاصطناعي (FFmpeg + ElevenLabs)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -69,6 +71,11 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Could not start tunnel service: {e}")
 
     yield
+    try:
+        from app.core.tunnel_service import tunnel_service
+        await tunnel_service.stop()
+    except Exception:
+        pass
     logger.info("SAMIR Core Hub stopped.")
 
 
@@ -134,6 +141,48 @@ async def execute_code_api(payload: CodeExecutionPayload):
     from app.tools.code_runner_tool import tool_execute_code
     res = await tool_execute_code(payload.language, payload.code, payload.timeout_seconds)
     return res
+
+
+@app.get("/api/v1/screen/capture")
+async def capture_screen_api():
+    """التقاط إطار فوري من شاشة الكمبيوتر (Fallback عندما لا يدعم المتصفح getDisplayMedia)"""
+    import asyncio, base64, io, subprocess
+    def _grab():
+        try:
+            from PIL import ImageGrab
+            img = ImageGrab.grab()
+            max_w = 1280
+            if img.width > max_w:
+                ratio = max_w / float(img.width)
+                img = img.resize((max_w, int(img.height * ratio)))
+            buf = io.BytesIO()
+            img.convert("RGB").save(buf, format="JPEG", quality=78)
+            return base64.b64encode(buf.getvalue()).decode("utf-8"), "image/jpeg"
+        except Exception:
+            ps_cmd = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "Add-Type -AssemblyName System.Drawing; "
+                "$s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+                "$bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height; "
+                "$g = [System.Drawing.Graphics]::FromImage($bmp); "
+                "$g.CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size); "
+                "$ms = New-Object System.IO.MemoryStream; "
+                "$bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg); "
+                "$g.Dispose(); $bmp.Dispose(); "
+                "[Convert]::ToBase64String($ms.ToArray())"
+            )
+            proc = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, timeout=8)
+            b64 = (proc.stdout or "").strip()
+            return b64, "image/jpeg"
+
+    try:
+        b64, mime = await asyncio.to_thread(_grab)
+        if not b64:
+            return {"status": "error", "message": "تعذر التقاط الشاشة"}
+        return {"status": "success", "base64": b64, "mime_type": mime}
+    except Exception as e:
+        logger.error(f"Screen capture endpoint error: {e}")
+        return {"status": "error", "message": str(e)}
 
 
 

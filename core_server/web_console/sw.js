@@ -2,12 +2,13 @@
  * Samir AI Assistant — PWA Service Worker
  * Provides offline caching, app installability and network resiliency
  */
-const CACHE_NAME = 'samir-pwa-v2';
+const CACHE_NAME = 'samir-pwa-v6';
 const ASSETS_TO_CACHE = [
   '/',
-  '/style.css',
-  '/app.js',
-  '/manifest.json',
+  '/static/style.css',
+  '/static/jarvis_modern.css',
+  '/static/app.js',
+  '/static/manifest.json',
   '/static/icons/icon-192.png',
   '/static/icons/icon-512.png'
 ];

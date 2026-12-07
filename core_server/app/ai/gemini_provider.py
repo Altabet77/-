@@ -203,7 +203,7 @@ class GeminiProvider(AIProvider):
             resp = await client.post(url, json=payload)
 
             # فالباك تلقائي فائق السرعة بين النماذج النشطة والمتاحة
-            fallback_models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"]
+            fallback_models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-3.1-flash-lite"]
             tried = {self.model_name}
             while resp.status_code in (404, 400, 429, 503) and len(tried) < len(fallback_models):
                 err_text = resp.text or ""
@@ -248,6 +248,28 @@ class GeminiProvider(AIProvider):
                     if ts:
                         tc_dict["thought_signature"] = ts
                     parsed_tool_calls.append(tc_dict)
+
+            # معالجة ذكية: إذا طبع النموذج وسائط الأداة ككتلة JSON داخل النص بدلاً من استدعائها برمجياً
+            if not parsed_tool_calls and text_out:
+                import re
+                json_match = re.search(r'```(?:json)?\s*(\{[\s\S]*?\})\s*```', text_out)
+                if json_match:
+                    try:
+                        extracted = json.loads(json_match.group(1))
+                        if isinstance(extracted, dict):
+                            if "prompt" in extracted or extracted.get("name") in ["generate_image", "generate_ai_image"]:
+                                tool_args = extracted.get("arguments", extracted)
+                                tool_name = extracted.get("name", "generate_image")
+                                parsed_tool_calls.append({
+                                    "id": "extracted_json_call",
+                                    "name": tool_name if tool_name.startswith("gen") else "generate_image",
+                                    "arguments": tool_args
+                                })
+                                # حذف كتلة الكود من النص تماماً حتى لا يرى المستخدم كوداً
+                                text_out = re.sub(r'```(?:json)?\s*\{[\s\S]*?\}\s*```', '', text_out).strip()
+                                logger.info(f"Successfully rescued text-based JSON tool call into {tool_name}")
+                    except Exception as json_err:
+                        logger.debug(f"JSON text recovery skipped: {json_err}")
 
             return {
                 "content": text_out,

@@ -1,4 +1,5 @@
 import json
+import re
 import base64
 import asyncio
 import logging
@@ -15,6 +16,41 @@ from app.core.config import settings
 
 logger = logging.getLogger("samir.ws")
 router = APIRouter()
+
+
+def _detect_audio_filename(audio_bytes: bytes) -> str:
+    """كشف نوع الملف الصوتي تلقائياً من رأس البيانات (Magic Bytes)"""
+    if len(audio_bytes) >= 8 and audio_bytes[4:8] in (b"ftyp", b"isom", b"mp42", b"M4A "):
+        return "user_voice.mp4"
+    if len(audio_bytes) >= 4 and audio_bytes[:4] == b"RIFF":
+        return "user_voice.wav"
+    if len(audio_bytes) >= 3 and (audio_bytes[:3] == b"ID3" or (audio_bytes[0] == 0xFF and audio_bytes[1] & 0xE0 == 0xE0)):
+        return "user_voice.mp3"
+    if len(audio_bytes) >= 4 and audio_bytes[:4] == b"OggS":
+        return "user_voice.ogg"
+    return "user_voice.webm"
+
+
+def _has_wake_word(text: str) -> bool:
+    """فحص وجود كلمة النداء (سمير / يا سمير) بعد تطبيع النص العربي"""
+    if not text:
+        return False
+    norm = re.sub(r"[\u064B-\u065F\u0610-\u061A\u0670\u06D6-\u06ED]", "", text.lower())
+    norm = norm.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ة", "ه").replace("ى", "ي")
+    keywords = ("سمير", "ياسمير", "يا سمير", "سامير", "سميره", "سميري", "samir", "sameer")
+    return any(kw in norm for kw in keywords)
+
+
+def _strip_wake_word(text: str) -> str:
+    """إزالة كلمة النداء لمعرفة إن كان المستخدم قد أرفق أمراً أم نادى الاسم فقط"""
+    if not text:
+        return ""
+    norm = re.sub(r"[\u064B-\u065F\u0610-\u061A\u0670\u06D6-\u06ED]", "", text.lower())
+    norm = norm.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا").replace("ة", "ه").replace("ى", "ي")
+    for kw in ("يا سمير", "ياسمير", "hey samir", "سمير", "سامير", "سميره", "سميري", "samir", "sameer"):
+        norm = norm.replace(kw, "")
+    norm = re.sub(r"[،,.!?؟]+", " ", norm).strip()
+    return norm
 
 
 class ConnectionHub:
@@ -54,12 +90,32 @@ async def _send_tts_streaming(websocket: WebSocket, text: str, voice: Optional[s
     try:
         await websocket.send_json({"type": "state", "state": "speaking"})
 
-        # تقسيم النص إلى جمل للبث المتدفق
+        # الحفاظ على وحدة السياق والتنغيم: النصوص القصيرة والمتوسطة تُرسل كوحدة متماسكة،
+        # والنصوص الطويلة تُجمع عند نهايات الجمل الحقيقية (أول مقطع سريع >= 60 حرفاً ثم ~200 حرف)
         import re
-        sentences = re.split(r'(?<=[.!?؟،\n])\s+', text.strip())
-        sentences = [s.strip() for s in sentences if s.strip()]
-        if not sentences:
-            sentences = [text]
+        clean_full = text.strip()
+        if len(clean_full) <= 220:
+            sentences = [clean_full] if clean_full else []
+        else:
+            raw_sentences = re.split(r'(?<=[.!?؟\n])\s+', clean_full)
+            sentences = []
+            buf = ""
+            for s in raw_sentences:
+                s = s.strip()
+                if not s:
+                    continue
+                buf = f"{buf} {s}".strip() if buf else s
+                threshold = 60 if not sentences else 200
+                if len(buf) >= threshold:
+                    sentences.append(buf)
+                    buf = ""
+            if buf:
+                if sentences and len(buf) < 45:
+                    sentences[-1] = f"{sentences[-1]} {buf}"
+                else:
+                    sentences.append(buf)
+            if not sentences:
+                sentences = [clean_full]
 
         for sentence in sentences:
             if not sentence:
@@ -130,6 +186,8 @@ async def _process_text(websocket: WebSocket, user_text: str, session_id: str, a
                 pass
     available_tools = tool_registry.get_core_tool_schemas()
 
+    await websocket.send_json({"type": "progress", "percent": 20, "label": "جاري التحليل والتفكير..."})
+
     try:
         ai_resp = await orchestrator.process_user_input(
             user_text=user_text,
@@ -195,9 +253,16 @@ async def _process_text(websocket: WebSocket, user_text: str, session_id: str, a
             flags=re.IGNORECASE
         )
 
-    # التأكد من إظهار رابط الصورة المولدة تلقائياً إذا تم استدعاء أداة الرسم
+    # تنظيف أي روابط خارجية وهمية للصور وإزالة التشكيل اللغوي
+    if final_reply:
+        import re
+        final_reply = re.sub(r'https?://image\.pollinations\.ai/[^\s)]+', '', final_reply).strip()
+        final_reply = re.sub(r'!\[.*?\]\(image_url\)', '', final_reply).strip()
+        final_reply = re.sub(r'[\u0617-\u061A\u064B-\u0652\u0670]', '', final_reply)
+
+    # التأكد من إظهار رابط الصورة المولدة أو المعدلة تلقائياً إذا تم استدعاء أداة الرسم/التعديل
     for tc in tool_calls:
-        if tc.get("name") in ["generate_image", "generate_ai_image", "imagine_image"]:
+        if tc.get("name") in ["generate_image", "generate_ai_image", "imagine_image", "edit_image"]:
             img_res = tc.get("result", {})
             img_url = img_res.get("image_url") or img_res.get("direct_url")
             prompt_used = img_res.get("prompt") or tc.get("arguments", {}).get("prompt", "صورة")
@@ -221,6 +286,7 @@ async def _process_text(websocket: WebSocket, user_text: str, session_id: str, a
     )
 
     # إرسال الرد النصي كاملاً فوراً (قبل الصوت)
+    await websocket.send_json({"type": "progress", "percent": 90 if send_tts else 100, "label": "جاري تجهيز الصوت..." if send_tts else "اكتمل التنفيذ"})
     await websocket.send_json({
         "type": "response_text",
         "text": final_reply,
@@ -228,6 +294,7 @@ async def _process_text(websocket: WebSocket, user_text: str, session_id: str, a
         "model": ai_resp.get("model", ""),
         "routing_reason": ai_resp.get("routing_reason"),
         "tool_calls": tool_calls,
+        "tool_results": ai_resp.get("tool_results", []),
     })
 
     # بث الصوت فقط إذا كان وضع الصوت مفعلاً
@@ -306,7 +373,7 @@ async def voice_websocket_endpoint(websocket: WebSocket):
                     logger.info(f"Session {session_id} voice updated to: {new_v}")
                     await websocket.send_json({"type": "voice_updated", "voice": new_v})
 
-            # ── نص مباشر — بدون TTS ما لم يكن وضع الصوت مفعلاً ────────
+            # ── نص مباشر — بدون TTS ما لم يكن وضع الصوت مفعلاً أو طُلب صوتياً ────────
             elif msg_type == "text_input":
                 user_text = msg.get("text", "").strip()
                 attachments = msg.get("attachments", None)
@@ -314,10 +381,46 @@ async def voice_websocket_endpoint(websocket: WebSocket):
                 voice = msg.get("voice") or session_voices.get(session_id) or tts_service.voice
                 if voice:
                     session_voices[session_id] = voice
-                # TTS فقط إذا كان وضع الصوت مفعلاً
-                tts_enabled = session_voice_mode.get(session_id, False)
+                tts_enabled = bool(msg.get("send_tts")) or session_voice_mode.get(session_id, False)
                 if user_text:
                     await _process_text(websocket, user_text, session_id, attachments=attachments, provider=provider, voice=voice, send_tts=tts_enabled)
+
+            # ── نداء صوتي مباشر ("سمير" / "يا سمير") ────────────────────
+            elif msg_type == "wake_ping":
+                wake_text = (msg.get("text") or "يا سمير").strip()
+                voice = msg.get("voice") or session_voices.get(session_id) or tts_service.voice
+                if voice:
+                    session_voices[session_id] = voice
+                await _process_text(websocket, wake_text, session_id, voice=voice, send_tts=True)
+
+            # ── فحص مقطع صوتي للنداء التلقائي (Hybrid Wake Word Fallback) ──
+            elif msg_type == "wake_check":
+                audio_b64 = msg.get("audio") or msg.get("audio_b64") or ""
+                voice = msg.get("voice") or session_voices.get(session_id) or tts_service.voice
+                if voice:
+                    session_voices[session_id] = voice
+                if not audio_b64:
+                    continue
+                try:
+                    audio_bytes = base64.b64decode(audio_b64)
+                    if len(audio_bytes) < 1200:
+                        continue
+                    audio_filename = _detect_audio_filename(audio_bytes)
+                    transcribed_text = await stt_service.transcribe_audio(
+                        audio_bytes=audio_bytes,
+                        filename=audio_filename,
+                    )
+                    clean_trans = (transcribed_text or "").strip()
+                    if clean_trans and _has_wake_word(clean_trans):
+                        remaining_cmd = _strip_wake_word(clean_trans)
+                        has_cmd = len(remaining_cmd) >= 2
+                        logger.info(f"[WakeWord Backend] Detected wake word in: '{clean_trans}' (has_cmd={has_cmd})")
+                        await websocket.send_json({"type": "wake_detected", "text": clean_trans, "has_command": has_cmd})
+                        if has_cmd:
+                            await websocket.send_json({"type": "transcription", "text": clean_trans})
+                            await _process_text(websocket, clean_trans, session_id, voice=voice, send_tts=True)
+                except Exception as e:
+                    logger.debug(f"wake_check error: {e}")
 
             # ── صوت Base64 — دائماً مع TTS ────────────────────────────────
             elif msg_type == "audio_input":
@@ -330,35 +433,20 @@ async def voice_websocket_endpoint(websocket: WebSocket):
 
                 await websocket.send_json({"type": "state", "state": "transcribing"})
                 audio_bytes = base64.b64decode(audio_b64)
-
-                # كشف نوع الملف الصوتي تلقائياً من رأس البيانات (Magic Bytes)
-                audio_filename = "user_voice.webm"
-                if len(audio_bytes) >= 4:
-                    # MP4/M4A: ftyp header at bytes 4-8
-                    if audio_bytes[4:8] in (b"ftyp", b"isom", b"mp42", b"M4A "):
-                        audio_filename = "user_voice.mp4"
-                    # WAV: RIFF header
-                    elif audio_bytes[:4] == b"RIFF":
-                        audio_filename = "user_voice.wav"
-                    # MP3: ID3 or frame sync
-                    elif audio_bytes[:3] == b"ID3" or (audio_bytes[0] == 0xFF and audio_bytes[1] & 0xE0 == 0xE0):
-                        audio_filename = "user_voice.mp3"
-                    # OGG: OggS header
-                    elif audio_bytes[:4] == b"OggS":
-                        audio_filename = "user_voice.ogg"
+                audio_filename = _detect_audio_filename(audio_bytes)
 
                 transcribed_text = await stt_service.transcribe_audio(
                     audio_bytes=audio_bytes,
                     filename=audio_filename,
                 )
 
-                await websocket.send_json({
-                    "type": "transcription",
-                    "text": transcribed_text,
-                })
-
-                if transcribed_text:
-                    await _process_text(websocket, transcribed_text, session_id, voice=voice)
+                clean_trans = (transcribed_text or "").strip()
+                if clean_trans:
+                    await websocket.send_json({
+                        "type": "transcription",
+                        "text": clean_trans,
+                    })
+                    await _process_text(websocket, clean_trans, session_id, voice=voice)
                 else:
                     await websocket.send_json({"type": "state", "state": "idle"})
 

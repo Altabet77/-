@@ -31,8 +31,15 @@ class QwenProvider(AIProvider):
         self.provider_name = "qwen"
         self.backend = "dashscope"
 
+        # إذا كان المفتاح من OpenRouter (يبدأ بـ sk-or-v1-)
+        if self.api_key.startswith("sk-or-v1-"):
+            self.base_url = "https://openrouter.ai/api/v1"
+            if not model or "dashscope" in self.model:
+                self.model = "qwen/qwen-2.5-72b-instruct"
+            self.backend = "openrouter_qwen"
+            logger.info("Configured Qwen via OpenRouter backend.")
         # إذا لم يُحدد مفتاح Qwen ولكن يوجد مفتاح Groq، نوفر Qwen عبر محرك Groq فائق السرعة
-        if not self.api_key and settings.GROQ_API_KEY:
+        elif not self.api_key and settings.GROQ_API_KEY:
             logger.info("QWEN_API_KEY not set. Using Groq Qwen backend for lightning speed.")
             self.api_key = settings.GROQ_API_KEY
             self.base_url = "https://api.groq.com/openai/v1"

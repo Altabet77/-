@@ -63,7 +63,7 @@ class ToolRegistry:
     def get_core_tool_schemas(self) -> List[Dict[str, Any]]:
         """جلب الأدوات الأساسية فقط لتسريع الاستجابة وتفادي حدود Groq Rate Limit"""
         core_names = {
-            "generate_image", "execute_code", "search_youtube", "play_spotify", "open_browser_tab",
+            "generate_image", "edit_image", "execute_code", "search_youtube", "play_spotify", "open_browser_tab",
             "deep_learn_topic", "get_learned_knowledge", "query_knowledge_network",
             "save_correction", "get_learned_lessons", "set_voice", "set_speech_speed",
             "antigravity_list_skills", "antigravity_read_skill", "antigravity_get_status",
@@ -108,6 +108,8 @@ class ToolRegistry:
         - HIGH          → إرجاع needs_confirmation (ما لم يكن bypass_confirmation=True)
         - BLOCKED       → رفض تلقائي
         """
+        if ':' in name and name not in self._handlers:
+            name = name.split(':')[-1]
         risk = assess_tool_risk(name, arguments)
         logger.info(
             f"Tool '{name}' | risk={risk.value} | bypass={bypass_confirmation} | args={arguments}"

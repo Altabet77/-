@@ -5,13 +5,57 @@
  */
 
 // Smart Host detection for PC browser, Mobile Web, and Android APK container
-const defaultHost = (window.location.hostname && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1' && window.location.hostname !== '')
-  ? window.location.host
-  : (localStorage.getItem('samir_server_host') || window.location.host || '10.1.1.125:8000');
+const isCapacitor = Boolean(
+  window.Capacitor ||
+  window.location.protocol === 'capacitor:' ||
+  window.location.protocol === 'file:' ||
+  (window.location.hostname === 'localhost' && !window.location.port)
+);
 
-const defaultOrigin = (window.location.origin && !window.location.origin.startsWith('file:') && !window.location.origin.startsWith('capacitor:'))
-  ? window.location.origin
-  : `http://${defaultHost}`;
+const isWebBrowser = !isCapacitor && typeof window !== 'undefined' && window.location && 
+  (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+  Boolean(window.location.host);
+
+let defaultHost = '10.1.1.124:8000';
+let defaultOrigin = 'http://10.1.1.124:8000';
+let isHttps = false;
+
+if (isWebBrowser) {
+  // Always use the real host and origin of the currently loaded page on PC / Web
+  defaultHost = window.location.host;
+  defaultOrigin = window.location.origin;
+  isHttps = window.location.protocol === 'https:';
+} else {
+  // Mobile APK (Capacitor/file://)
+  let savedHost = (localStorage.getItem('samir_server_host') || '').trim();
+  if (savedHost.startsWith('http://') || savedHost.startsWith('https://')) {
+    isHttps = savedHost.startsWith('https://');
+    defaultOrigin = savedHost.replace(/\/+$/, '');
+    defaultHost = defaultOrigin.replace(/^https?:\/\//, '');
+  } else {
+    defaultHost = savedHost || '10.1.1.124:8000';
+    isHttps = defaultHost.includes('trycloudflare.com') || defaultHost.includes(':443');
+    defaultOrigin = `${isHttps ? 'https' : 'http'}://${defaultHost}`;
+  }
+}
+
+// Helper to resolve media URLs (e.g. /static/...) cleanly and reliably
+window.resolveMediaUrl = function(url) {
+  if (!url) return '';
+  url = String(url).trim().replace(/\\/g, '/');
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('blob:')) {
+    return url;
+  }
+  if (url.startsWith('/')) {
+    if (isWebBrowser && window.location.origin) {
+      // In standard browser, root-relative URL resolves directly against local origin
+      return url;
+    }
+    const base = (defaultOrigin || '').replace(/\/+$/, '');
+    return base ? `${base}${url}` : url;
+  }
+  return url;
+};
 
 // Persistent unique client session and device per browser/person so each user has their private Samir
 const clientSessionId = localStorage.getItem('samir_client_session_id') || 
@@ -26,7 +70,7 @@ const CONFIG = {
   httpBase: defaultOrigin,
   sessionId: clientSessionId,
   deviceId: clientDeviceId,
-  wsUrl: (defaultOrigin.startsWith('https') ? 'wss://' : 'ws://') + defaultHost + '/ws/voice?session_id=' + clientSessionId + '&device_id=' + clientDeviceId,
+  wsUrl: (isHttps || defaultOrigin.startsWith('https') ? 'wss://' : 'ws://') + defaultHost + '/ws/voice?session_id=' + clientSessionId + '&device_id=' + clientDeviceId,
 };
 
 /* ── Central Application State ────────────────────────────────────────────── */
@@ -66,7 +110,7 @@ const state = {
   activeConversationId: null,
 
   // Voice Settings (Default: 100% Free Arabic Neural Voice with 0 credits)
-  activeVoiceId: localStorage.getItem('samir_active_voice') || 'ar-SA-HamedNeural',
+  activeVoiceId: (localStorage.getItem('samir_active_voice') || '').startsWith('fish:') ? localStorage.getItem('samir_active_voice') : 'fish:10c5c2a37a284a81bb0cf3c53955d795',
 
   // Pending media attachments (images, video, audio, docs)
   pendingAttachments: [],
@@ -79,6 +123,9 @@ const state = {
   visionMode: null, // 'screen' | 'camera'
   cameraFacing: 'environment', // 'environment' | 'user'
   visionWatchInterval: null,
+  serverScreenActive: false,
+  serverScreenTimer: null,
+  serverScreenLastB64: null,
 
   // Real Alarms & Timers
   activeAlarms: [],
@@ -90,6 +137,10 @@ const state = {
 
   // Interaction Mode: Silent Typing vs Voice Playback
   voiceModeActive: false,
+  callModeActive: false,
+  callMuted: false,
+  callTimerInterval: null,
+  callSeconds: 0,
   isTypingInteraction: false,
 
   // VAD — Voice Activity Detection (auto-stop on silence)
@@ -216,6 +267,16 @@ function initDOMCache() {
     btnToggleVoiceMode: document.getElementById('btn-toggle-voice-mode'),
     voiceModeIcon: document.getElementById('voice-mode-icon'),
     voiceModeLabel: document.getElementById('voice-mode-label'),
+
+    // Call Mode (وضع المكالمة المستمرة)
+    btnCallMode: document.getElementById('btn-call-mode'),
+    callOverlay: document.getElementById('samir-call-overlay'),
+    callPulseRing: document.getElementById('call-pulse-ring'),
+    callStatusText: document.getElementById('call-status-text'),
+    callTimer: document.getElementById('call-timer'),
+    callMuteBtn: document.getElementById('call-mute-btn'),
+    callInterruptBtn: document.getElementById('call-interrupt-btn'),
+    callEndBtn: document.getElementById('call-end-btn'),
     authModalOverlay: document.getElementById('auth-modal-overlay'),
     authModalClose: document.getElementById('auth-modal-close'),
     authViewLoggedOut: document.getElementById('auth-view-logged-out'),
@@ -267,8 +328,11 @@ function initDOMCache() {
     mediaPipBtn: document.getElementById('media-pip-btn'),
     mediaCloseBtn: document.getElementById('media-close-btn'),
 
-    // Mobile Top Commands Drawer
+    // Mobile Top Commands Drawer & ChatGPT Mobile Navigation
     btnMobileMenu: document.getElementById('btn-mobile-menu'),
+    btnMobileDrawer: document.getElementById('btn-mobile-drawer'),
+    btnMobileNewChat: document.getElementById('btn-mobile-new-chat'),
+    btnMobileSettings: document.getElementById('btn-mobile-settings'),
     mobileCommandsDropdown: document.getElementById('mobile-commands-dropdown'),
     mobileCmdCloseBtn: document.getElementById('mobile-cmd-close-btn'),
 
@@ -298,11 +362,13 @@ document.addEventListener('DOMContentLoaded', () => {
   setOrbState('idle');
   loadConversationsList();
   initVoiceSettings();
+  loadSettingsKeys();
   initHudDashboard();
   initWakeWordEngine();
   initMobileConnect();
   initGoogleAuth();
   initVoiceModeToggle();
+  initCallMode();
   initSandboxEngine();
   initMediaPlayerEngine();
 });
@@ -476,12 +542,101 @@ function startVisualizerLoop() {
 /* ═════════════════════════════════════════════════════════════════════════════
    2. ORB STATE CONTROLLER
    ═════════════════════════════════════════════════════ */
+let _progressTimer = null;
+let _progressPct = 0;
+let _isHeavyTaskActive = false;
+
+function isHeavyTaskPrompt(text) {
+  if (!text) return false;
+  const t = String(text).toLowerCase();
+  const heavyKeywords = [
+    'ارسم', 'صورة', 'رسمة', 'تخيل', 'فيديو', 'برمج', 'كود', 'موقع', 'تطبيق',
+    'لعبة', 'اصنع', 'أنشئ', 'طور', 'تعديل الواجهة', 'ثيم', 'تعلم بعمق',
+    'draw', 'image', 'video', 'code', 'app', 'website', 'game', 'build', 'generate'
+  ];
+  return heavyKeywords.some(k => t.includes(k));
+}
+
+function isHeavyToolName(name) {
+  if (!name) return false;
+  return name.includes('image') || name.includes('imagine') || name.includes('video') ||
+         name.includes('code') || name.includes('web_project') || name.includes('deep_learn');
+}
+
+function updateProgressIndicator(pct, label) {
+  if (!_isHeavyTaskActive) return;
+  const mini = document.getElementById('samir-mini-spinner');
+  if (mini) mini.classList.add('hidden');
+
+  const wrap = document.getElementById('samir-progress-wrap');
+  const fill = document.getElementById('samir-progress-fill');
+  const pctEl = document.getElementById('samir-progress-pct');
+  const lblEl = document.getElementById('samir-progress-label');
+  if (!wrap || !fill || !pctEl) return;
+
+  _progressPct = Math.max(0, Math.min(100, Math.round(pct)));
+  const remaining = 100 - _progressPct;
+  wrap.classList.remove('hidden');
+  fill.style.width = `${_progressPct}%`;
+  pctEl.textContent = `${_progressPct}% (متبقي ${remaining}%)`;
+  if (label && lblEl) lblEl.textContent = label;
+}
+
+function startProgressIndicator(label = 'جاري التحليل والتفكير...', forceHeavy = null) {
+  if (_progressTimer) clearInterval(_progressTimer);
+  const lastInput = DOM.textInput?.value || window._lastSamirPrompt || '';
+  _isHeavyTaskActive = forceHeavy !== null ? forceHeavy : isHeavyTaskPrompt(lastInput);
+
+  const mini = document.getElementById('samir-mini-spinner');
+  const wrap = document.getElementById('samir-progress-wrap');
+
+  if (!_isHeavyTaskActive) {
+    if (wrap) wrap.classList.add('hidden');
+    if (mini) mini.classList.remove('hidden');
+    return;
+  }
+
+  if (mini) mini.classList.add('hidden');
+  _progressPct = 10;
+  updateProgressIndicator(10, label);
+  _progressTimer = setInterval(() => {
+    if (_progressPct < 88) {
+      const step = _progressPct < 50 ? 6 : (_progressPct < 75 ? 3 : 1);
+      updateProgressIndicator(Math.min(88, _progressPct + step));
+    }
+  }, 550);
+}
+
+function finishProgressIndicator() {
+  if (_progressTimer) {
+    clearInterval(_progressTimer);
+    _progressTimer = null;
+  }
+  const mini = document.getElementById('samir-mini-spinner');
+  if (mini) mini.classList.add('hidden');
+
+  const wrap = document.getElementById('samir-progress-wrap');
+  if (!wrap || wrap.classList.contains('hidden')) {
+    _isHeavyTaskActive = false;
+    return;
+  }
+  updateProgressIndicator(100, 'اكتمل التنفيذ ✓');
+  setTimeout(() => {
+    if (_progressPct >= 100) {
+      wrap.classList.add('hidden');
+      _isHeavyTaskActive = false;
+    }
+  }, 500);
+}
+
 function setOrbState(newState) {
   state.currentOrbState = newState;
+  if (typeof updateCallModeStatus === 'function') updateCallModeStatus(newState);
   if (!DOM.orb) return;
 
   DOM.orb.classList.remove('idle', 'listening', 'thinking', 'speaking');
   DOM.orb.classList.add(newState);
+  if (window.updateJarvis3DState) window.updateJarvis3DState(newState);
 
   const r1 = document.getElementById('ripple-1');
   const r2 = document.getElementById('ripple-2');
@@ -499,6 +654,7 @@ function setOrbState(newState) {
       break;
 
     case 'thinking':
+      startProgressIndicator('سمير يفكر ويجهز الرد...');
       if (window.WakeWordEngine) window.WakeWordEngine.pauseListening();
       if (DOM.orbStateText) DOM.orbStateText.textContent = 'سمير // جاري المعالجة والتفكير ⚡';
       if (DOM.orbHint) DOM.orbHint.textContent = 'سمير يبحث ويجهز الرد...';
@@ -652,12 +808,15 @@ function handleWebSocketMessage(msg) {
     // ── Backend sends this as the main text response ───────────────────────
     case 'response_text':
     case 'final_response':
+      finishProgressIndicator();
       clearWatchdog();
       showAssistantDialogue({
         text: msg.text || msg.reply || '',
         model: msg.model || msg.provider || 'سمير',
         toolCalls: msg.tool_calls || [],
+        toolResults: msg.tool_results || [],
       });
+      checkDynamicThemeReload(msg.tool_calls, msg.tool_results);
       if (msg.audio) {
         state.lastPlayedBase64 = msg.audio;
         if (!state.isTypingInteraction || state.voiceModeActive) {
@@ -713,6 +872,13 @@ function handleWebSocketMessage(msg) {
           setOrbState(msg.state);
           if (msg.state === 'thinking') startWatchdog();
           if (msg.state === 'idle' || msg.state === 'speaking') clearWatchdog();
+          if (msg.state === 'idle' && state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio && state.audioQueue.length === 0) {
+            setTimeout(() => {
+              if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio && state.audioQueue.length === 0) {
+                startRecording();
+              }
+            }, 350);
+          }
         }
       }
       break;
@@ -726,11 +892,26 @@ function handleWebSocketMessage(msg) {
       break;
 
     // ── Speech-to-text transcription ───────────────────────────────────────
+    case 'wake_detected':
+      state.isTypingInteraction = false;
+      if (msg.has_command === false) {
+        if (window.WakeWordEngine) {
+          WakeWordEngine.triggerActivation();
+        }
+      } else {
+        if (window.WakeWordEngine) {
+          WakeWordEngine.playWakeChime();
+        }
+        showToast('🎙️ سمير معك الآن!');
+      }
+      break;
+
     case 'transcription':
     case 'user_speech_transcription':
       clearWatchdog();
-      if (msg.text) {
-        showUserDialogue(msg.text);
+      const validTrans = (typeof msg.text === 'string' ? msg.text : (msg.text?.text || '')).trim();
+      if (validTrans) {
+        showUserDialogue(validTrans);
         // After transcription, backend will process it — restart watchdog for that phase
         startWatchdog();
       }
@@ -753,11 +934,20 @@ function handleWebSocketMessage(msg) {
       showToast('🛑 تم إيقاف الرد');
       break;
 
+    case 'progress':
+      updateProgressIndicator(msg.percent ?? 50, msg.label || 'جاري التنفيذ...');
+      break;
+
     // ── Tool execution notification ────────────────────────────────────────
     case 'tool_calls':
     case 'tool_executed':
       if (msg.tool_name || (msg.tool_calls && msg.tool_calls.length > 0)) {
         const name = msg.tool_name || msg.tool_calls[0]?.name || 'أداة';
+        if (isHeavyToolName(name)) {
+          _isHeavyTaskActive = true;
+          const isDraw = name.includes('image') || name.includes('imagine') || name.includes('video');
+          updateProgressIndicator(74, isDraw ? 'جاري رسم وتجهيز المشهد...' : `جاري تنفيذ: ${name}`);
+        }
         showToast(`⚡ سمير ينفذ: ${name}`);
       }
       break;
@@ -798,6 +988,15 @@ async function playNextAudioInQueue() {
   if (state.audioQueue.length === 0) {
     state.isPlayingAudio = false;
     setOrbState('idle');
+    // في وضع المكالمة المستمرة: افتح الميكروفون تلقائياً فور انتهاء كلام سمير
+    if (state.callModeActive && !state.callMuted) {
+      setTimeout(() => {
+        if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio) {
+          startRecording();
+        }
+      }, 350);
+      return;
+    }
     // ── إعادة تشغيل الاستماع (Wake Word) بعد انتهاء كلام سمير ────────────
     setTimeout(() => {
       if (window.WakeWordEngine && !state.isRecording) {
@@ -938,12 +1137,15 @@ async function startRecording() {
     state.isRecording = true;
     state.lastSpeechTime = Date.now();
     setOrbState('listening');
+    if (DOM.micBtn) DOM.micBtn.classList.add('recording');
+    const listeningBanner = document.getElementById('samir-listening-banner');
+    if (listeningBanner && !state.callModeActive) listeningBanner.classList.remove('hidden');
 
     // ── VAD: Silence Detection ─────────────────────────────────────────────
-    // الصمت لـ 1.6 ثانية (1600ms) → يوقف التسجيل ويرسل تلقائياً
-    const SILENCE_MS    = 1600;    // مدة الصمت بالميلي ثانية قبل الإرسال لمنع القطع المفاجئ بين الكلمات
-    const SILENCE_LEVEL = 1.8;     // عتبة الصوت الحساسة والواقعية للميكروفونات (RMS)
-    const MIN_SPEECH_MS = 250;     // أقل مدة كلام مقبولة قبل تفعيل VAD
+    // الصمت لـ 1.5 ثانية (أو 1.15 في وضع المكالمة) → يوقف التسجيل ويرسل تلقائياً
+    const SILENCE_MS    = state.callModeActive ? 1150 : 1500;
+    const SILENCE_LEVEL = 1.4;     // عتبة الصوت الحساسة والواقعية للميكروفونات (RMS)
+    const MIN_SPEECH_MS = 220;     // أقل مدة كلام مقبولة قبل تفعيل VAD
 
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -1025,6 +1227,9 @@ async function startRecording() {
 function stopRecording() {
   if (!state.isRecording) return;
   state.isRecording = false;
+  if (DOM.micBtn) DOM.micBtn.classList.remove('recording');
+  const listeningBanner = document.getElementById('samir-listening-banner');
+  if (listeningBanner) listeningBanner.classList.add('hidden');
 
   // Stop VAD loop & timers
   if (state.vadFrameId)    { cancelAnimationFrame(state.vadFrameId);    state.vadFrameId    = null; }
@@ -1048,7 +1253,12 @@ function stopRecording() {
 async function processAudioRecording() {
   if (state.audioChunks.length === 0) {
     setOrbState('idle');
-    // استئناف الاستماع إذا لم يكن هناك صوت
+    if (state.callModeActive && !state.callMuted) {
+      setTimeout(() => {
+        if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio) startRecording();
+      }, 350);
+      return;
+    }
     setTimeout(() => { if (window.WakeWordEngine) WakeWordEngine.resumeListening(); }, 500);
     return;
   }
@@ -1056,7 +1266,12 @@ async function processAudioRecording() {
   const audioBlob = new Blob(state.audioChunks, { type: state.mediaRecorder?.mimeType || 'audio/webm' });
   if (audioBlob.size < 400) {
     setOrbState('idle');
-    // استئناف الاستماع إذا كان الصوت قصيراً جداً
+    if (state.callModeActive && !state.callMuted) {
+      setTimeout(() => {
+        if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio) startRecording();
+      }, 350);
+      return;
+    }
     setTimeout(() => { if (window.WakeWordEngine) WakeWordEngine.resumeListening(); }, 500);
     return;
   }
@@ -1079,46 +1294,114 @@ async function processAudioRecording() {
 /* ═════════════════════════════════════════════════════════════════════════════
    6. STABLE ANCHORED BOTTOM QUESTIONS BAR & MESSAGING
    ═════════════════════════════════════════════════════ */
-function handleSendText(forcedText) {
+function handleSendText(forcedText, options = {}) {
   if (!DOM.textInput) return;
   const isForced = typeof forcedText === 'string';
   const text = (isForced ? forcedText : (DOM.textInput.value || '')).trim();
   if (!text && state.pendingAttachments.length === 0) return;
 
-  state.isTypingInteraction = true; // Typing mode is source: Silent text response!
+  const sendTts = Boolean(options && options.sendTts);
+  state.isTypingInteraction = !sendTts;
 
-  // Clear input without bouncing
   if (!isForced) DOM.textInput.value = '';
 
-  // Interruption if speaking (Barge-in)
   if (state.isPlayingAudio) {
     stopAudioPlayback();
     wsSend({ type: 'abort' });
   }
 
-  // Smoothly show user question right above the bottom bar
   showUserDialogue(text || '📎 مرفق');
   setOrbState('thinking');
   startWatchdog();
+  document.body.classList.add('chat-started');
 
   const provider = DOM.providerSelect?.value || 'auto';
-  const effectiveProvider = provider === 'auto' ? undefined : provider;
+  const effectiveProvider = (provider === 'auto') ? undefined : provider;
 
-  // Gather pending attachments, then clear them
   const attachments = state.pendingAttachments.length > 0 ? [...state.pendingAttachments] : undefined;
   state.pendingAttachments = [];
   renderAttachmentChips();
 
-  wsSend({
+  // Try WebSocket first; if not ready fall back to HTTP POST (important for mobile)
+  const wsSent = wsSend({
     type: 'text_input',
     text: text,
     provider: effectiveProvider,
     attachments: attachments || undefined,
     voice: state.activeVoiceId,
+    send_tts: sendTts,
   });
 
-  // Re-focus input smoothly
-  DOM.textInput.focus();
+  if (!wsSent) {
+    // WebSocket not connected — reliable HTTP fallback
+    _httpSendText(text, effectiveProvider, attachments);
+  }
+
+  // Only refocus on desktop (mobile keyboard stays open naturally)
+  if (!('ontouchstart' in window)) {
+    DOM.textInput.focus();
+  }
+}
+
+async function _httpSendText(text, provider, attachments) {
+  try {
+    const body = {
+      message: text,
+      session_id: CONFIG.sessionId,
+      synthesize_voice: !state.isTypingInteraction || state.voiceModeActive,
+    };
+    if (provider) body.provider = provider;
+    if (attachments) body.attachments = attachments;
+
+    const resp = await fetch(`${CONFIG.httpBase}/api/v1/chat/text`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+
+    clearWatchdog();
+    finishProgressIndicator();
+    const replyText = data.reply || data.text || data.response || '...';
+    const modelInfo = data.model || data.provider || 'سمير';
+    const toolCalls = data.tool_calls || [];
+    const toolResults = data.tool_results || [];
+    showAssistantDialogue({ text: replyText, model: modelInfo, toolCalls, toolResults });
+    checkDynamicThemeReload(toolCalls, data.tool_results);
+    setOrbState('idle');
+    loadConversationsList();
+  } catch (e) {
+    clearWatchdog();
+    console.error('[Samir] HTTP fallback failed:', e);
+    let errText = '⚠️ تعذّر الإرسال. تحقق من اتصال الإنترنت وحاول مرة أخرى.';
+    if (isCapacitor) {
+      errText += `\n\n📱 عنوان السيرفر الحالي: \`${CONFIG.httpBase}\`\nلو تغير رابط السيرفر أو كنت خارج شبكة البيت، اضغط [هنا لتغيير عنوان السيرفر](javascript:window.promptServerHost())`;
+    }
+    showAssistantDialogue({ text: errText, model: 'خطأ', toolCalls: [] });
+    setOrbState('idle');
+  }
+}
+
+window.promptServerHost = function() {
+  const cur = localStorage.getItem('samir_server_host') || CONFIG.httpBase;
+  const next = window.prompt('أدخل رابط سيرفر سمير (مثال: http://10.1.1.124:8000 أو رابط https://...trycloudflare.com):', cur);
+  if (next && next.trim()) {
+    localStorage.setItem('samir_server_host', next.trim());
+    window.location.reload();
+  }
+};
+
+
+function checkDynamicThemeReload(toolCalls, toolResults) {
+  const hasThemeCall = Array.isArray(toolCalls) && toolCalls.some(t => t && (t.name === 'customize_samir_ui' || t.function?.name === 'customize_samir_ui'));
+  const hasReloadFlag = Array.isArray(toolResults) && toolResults.some(r => r && r.reload_theme);
+  if (hasThemeCall || hasReloadFlag) {
+    const link = document.getElementById('samir-custom-theme-link');
+    if (link) {
+      link.href = `/static/custom_theme.css?v=${Date.now()}`;
+    }
+  }
 }
 
 function formatCurrentTime() {
@@ -1127,16 +1410,31 @@ function formatCurrentTime() {
 }
 
 function showUserDialogue(text) {
+  window._lastSamirPrompt = text;
   if (!DOM.dialogueScrollArea) return;
+
+  const cleanText = (typeof text === 'string' ? text : String(text || '')).trim();
+  if (!cleanText) {
+    console.warn('[Samir UI] showUserDialogue skipped: empty text');
+    return;
+  }
+
+  const hero = document.getElementById('chat-welcome-hero');
+  if (hero) hero.classList.add('hidden');
 
   const bubble = document.createElement('div');
   bubble.className = 'dialogue-bubble user-bubble';
   bubble.innerHTML = `
     <div class="bubble-header">
-      <span class="bubble-author">👤 أنت</span>
+      <div class="user-header-info">
+        <span class="user-avatar-badge">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        </span>
+        <span class="bubble-author">أنت</span>
+      </div>
       <span class="bubble-time">${formatCurrentTime()}</span>
     </div>
-    <div class="bubble-content">${escapeHtml(text)}</div>
+    <div class="bubble-content">${escapeHtml(cleanText)}</div>
   `;
 
   // Hide initial static cards
@@ -1147,8 +1445,19 @@ function showUserDialogue(text) {
   scrollDialogueToBottom();
 }
 
+
+// ===== Strip Arabic diacritics (tashkeel) from displayed text =====
+// Samir still processes them internally, but we hide them from the user in the UI
+function stripDiacritics(text) {
+  if (!text || typeof text !== 'string') return text;
+  // Unicode ranges: harakat, shadda, tanwin, etc.
+  return text.replace(/[\u064B-\u065F\u0610-\u061A\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED]/g, '');
+}
+
 function renderMarkdown(raw) {
   if (!raw) return '';
+  // Strip Arabic diacritics before display (Samir uses them internally)
+  raw = stripDiacritics(raw);
 
   // 1. استخراج كتل الأكواد البرمجية لحمايتها من المعالجة + إضافة بطاقة تشغيل
   const codeBlocks = [];
@@ -1161,14 +1470,20 @@ function renderMarkdown(raw) {
     const codeId = `code_${Date.now()}_${idx}`;
 
     const runBtn = isRunnable
-      ? `<button class="code-action-btn run-btn" onclick="runCodeBlock('${codeId}')" data-lang="${cleanLang}" data-codeid="${codeId}" id="runbtn_${codeId}">▶ تشغيل</button>`
+      ? `<button class="code-action-btn run-btn" onclick="runCodeBlock('${codeId}')" data-lang="${cleanLang}" data-codeid="${codeId}" id="runbtn_${codeId}">
+           <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+           <span>تشغيل</span>
+         </button>`
       : '';
 
     const html = `<div class="code-card-wrapper" id="${codeId}">
   <div class="code-card-header">
-    <span class="code-lang-label">⚡ ${langLabel}</span>
+    <span class="code-lang-label">${langLabel}</span>
     <div class="code-card-actions">
-      <button class="code-action-btn copy-btn" onclick="copyCodeBlock('${codeId}')" title="نسخ الكود">📋 نسخ</button>
+      <button class="code-action-btn copy-btn" onclick="copyCodeBlock('${codeId}')" title="نسخ الكود">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+        <span>نسخ الكود</span>
+      </button>
       ${runBtn}
     </div>
   </div>
@@ -1226,23 +1541,24 @@ window.downloadImageFile = async function(url, filename) {
       const fileName = cleanSrc.split('/generated/').pop().split('?')[0];
       cleanSrc = `/static/generated/${fileName}`;
     }
+    const fullSrc = window.resolveMediaUrl ? window.resolveMediaUrl(cleanSrc) : cleanSrc;
     const cleanAlt = (alt || 'صورة سمير بالذكاء الاصطناعي').trim();
-    const rawFile = cleanSrc.split('/').pop()?.split('?')[0] || `samir_art_${Date.now()}.png`;
-    const downloadName = rawFile.endsWith('.png') ? rawFile : `${rawFile}.png`;
+    const rawFile = cleanSrc.split('/').pop()?.split('?')[0] || `samir_art_${Date.now()}.jpg`;
+    const downloadName = rawFile.endsWith('.png') || rawFile.endsWith('.jpg') ? rawFile : `${rawFile}.jpg`;
 
-    const html = `<div class="chat-image-wrap">
-  <div class="chat-img-card">
-    <div class="chat-img-header">
-      <span class="chat-img-badge">🎨 صورة سمير (PNG)</span>
-      <div class="chat-img-actions">
-        <button class="chat-img-dl-btn" onclick="downloadImageFile('${cleanSrc}', '${downloadName}')" title="حفظ الصورة بصيغة PNG على جهازك">💾 حفظ PNG</button>
-        <button class="chat-img-dl-btn" onclick="window.open('${cleanSrc}', '_blank')" title="عرض بدقة كاملة">⛶ تكبير</button>
+    const html = `<div class="chatgpt-image-wrap">
+  <div class="chatgpt-img-card">
+    <div class="chatgpt-img-container">
+      <img src="${fullSrc}" alt="${escapeHtml(cleanAlt)}" class="chatgpt-rendered-img" onclick="window.open('${fullSrc}', '_blank')" loading="eager" data-original-src="${fullSrc}" onerror="(function(el){if(!el._retried){el._retried=true;var orig=el.getAttribute('data-original-src')||el.src;if(orig.startsWith('/')){el.src=orig;}else if(orig.includes('/generated/')){el.src='/static/generated/'+orig.split('/generated/').pop().split('?')[0];}}})(this)" />
+      <div class="chatgpt-img-actions">
+        <button class="chatgpt-icon-btn" onclick="downloadImageFile('${fullSrc}', '${downloadName}')" title="تحميل الصورة">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+        <button class="chatgpt-icon-btn" onclick="window.open('${fullSrc}', '_blank')" title="عرض بالحجم الكامل">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
       </div>
     </div>
-    <div class="chat-img-body">
-      <img src="${cleanSrc}" alt="${escapeHtml(cleanAlt)}" class="chat-rendered-img" onclick="window.open('${cleanSrc}', '_blank')" loading="eager" />
-    </div>
-    <div class="chat-img-caption">✨ ${escapeHtml(cleanAlt)}</div>
   </div>
 </div>`;
     imageBlocks.push(html);
@@ -1377,24 +1693,37 @@ function _attachPendingCodeBlocks() {
 function showAssistantDialogue(data) {
   if (!DOM.dialogueScrollArea) return;
 
+  const hero = document.getElementById('chat-welcome-hero');
+  if (hero) hero.classList.add('hidden');
+
   const bubble = document.createElement('div');
   bubble.className = 'dialogue-bubble assistant-bubble';
   const model = data.model || 'Gemini 3.5';
   const time = formatCurrentTime();
+  const rawText = (data.text || '').trim();
+  const hasTools = data.toolCalls && data.toolCalls.length > 0;
+  const safeText = rawText || (hasTools ? '' : 'حاضر، تم التنفيذ.');
 
   bubble.innerHTML = `
-    <div class="bubble-header">
+    <div class="bubble-header assistant-header">
       <div class="assistant-tag-group">
-        <span class="assistant-avatar">🤖</span>
-        <span class="bubble-author">سمير</span>
+        <span class="assistant-avatar-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+        </span>
+        <span class="bubble-author assistant-name">سمير</span>
         <span class="assistant-model-pill">${escapeHtml(model)}</span>
       </div>
       <div class="bubble-actions">
         <span class="bubble-time">${time}</span>
-        <button class="bubble-mini-btn btn-replay-bubble" title="إعادة نطق الرد">🔊</button>
+        <button class="bubble-mini-btn btn-copy-bubble" title="نسخ الرد" onclick="copyBubbleText(this)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+        </button>
+        <button class="bubble-mini-btn btn-replay-bubble" title="إعادة نطق الرد">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
       </div>
     </div>
-    <div class="bubble-content">${renderMarkdown(data.text)}</div>
+    <div class="bubble-content">${renderMarkdown(safeText)}</div>
     <div class="bubble-tools"></div>
   `;
 
@@ -1417,7 +1746,9 @@ function showAssistantDialogue(data) {
       toolsWrap.appendChild(chip);
 
       // إذا كانت الأداة تشغل يوتيوب أو سبوتيفاي، نعرض الفيديو فوراً في الرسالة نفسها وفي المشغل العائم
-      const res = t.result || t.execution || {};
+      const idx = data.toolCalls.indexOf(t);
+      const trItem = (Array.isArray(data.toolResults) && data.toolResults[idx]) ? (data.toolResults[idx].result || data.toolResults[idx]) : null;
+      const res = (t.result || t.execution || trItem || {});
       if (res && res.embed_url && contentWrap) {
         const isSp = (res.service || '').includes('spotify');
         const mediaCard = document.createElement('div');
@@ -1435,39 +1766,57 @@ function showAssistantDialogue(data) {
         openInAppMediaPlayer(res);
       }
 
-      // إذا كانت الأداة رسم وتوليد صور، نضمن عرض الصورة فورياً كبطاقة مع خيار حفظ PNG
-      const isImgTool = name.includes('image') || name.includes('imagine');
-      let imgUrl = res && (res.image_url || res.direct_url);
+      // إذا كانت الأداة رسم وتوليد صور أو فيديو، نضمن عرضها فوراً كبطاقة مع خيار التحميل
+      const isImgTool = name.includes('image') || name.includes('imagine') || name.includes('video');
+      let imgUrl = res && (res.image_url || res.direct_url || res.video_url);
       if (imgUrl) {
         imgUrl = imgUrl.replace(/\\/g, '/');
         if (imgUrl.includes('/generated/')) {
           const fn = imgUrl.split('/generated/').pop().split('?')[0];
           imgUrl = `/static/generated/${fn}`;
         }
+        if (window.resolveMediaUrl) {
+          imgUrl = window.resolveMediaUrl(imgUrl);
+        }
       }
       if (isImgTool && imgUrl && contentWrap) {
-        const alreadyRendered = contentWrap.querySelector(`img[src*="${imgUrl}"]`);
+        const isVideoFile = /\.(mp4|webm|mov)(\?|$)/i.test(imgUrl) || res.media_type === 'video';
+        const alreadyRendered = contentWrap.querySelector(`[src*="${imgUrl}"]`) || (!isVideoFile && contentWrap.querySelector(`.chatgpt-rendered-img`));
         if (!alreadyRendered) {
-          const rawFile = (imgUrl || '').split('/').pop()?.split('?')[0] || `samir_art_${Date.now()}.png`;
-          const finalDownload = rawFile.endsWith('.png') ? rawFile : `${rawFile}.png`;
-          const promptText = res.prompt || t.arguments?.prompt || 'رسمة سمير';
+          const rawFile = (imgUrl || '').split('/').pop()?.split('?')[0] || (isVideoFile ? `samir_video_${Date.now()}.mp4` : `samir_art_${Date.now()}.jpg`);
+          const finalDownload = /\.(png|jpg|jpeg|webp|mp4|webm)$/i.test(rawFile) ? rawFile : (isVideoFile ? `${rawFile}.mp4` : `${rawFile}.jpg`);
+          const promptText = res.prompt || t.arguments?.prompt || (isVideoFile ? 'فيديو سمير' : 'رسمة سمير');
           const imgCard = document.createElement('div');
-          imgCard.className = 'chat-image-wrap';
-          imgCard.innerHTML = `
-            <div class="chat-img-card">
-              <div class="chat-img-header">
-                <span class="chat-img-badge">🎨 صورة سمير (${res.format || 'PNG'})</span>
-                <div class="chat-img-actions">
-                  <button class="chat-img-dl-btn" onclick="downloadImageFile('${imgUrl}', '${finalDownload}')" title="حفظ الصورة بصيغة PNG على جهازك">💾 حفظ PNG</button>
-                  <button class="chat-img-dl-btn" onclick="window.open('${imgUrl}', '_blank')" title="عرض بدقة كاملة">⛶ تكبير</button>
+          imgCard.className = 'chatgpt-image-wrap';
+          if (isVideoFile) {
+            imgCard.innerHTML = `
+              <div class="chatgpt-img-card">
+                <div class="chatgpt-img-container" style="flex-direction:column;gap:8px;padding:8px;">
+                  <video src="${imgUrl}" controls playsinline style="width:100%;max-height:420px;border-radius:12px;background:#000;"></video>
+                  <div class="chatgpt-img-actions" style="position:static;">
+                    <button class="chatgpt-icon-btn" onclick="downloadImageFile('${imgUrl}', '${finalDownload}')" title="تحميل الفيديو MP4">⬇️</button>
+                    <button class="chatgpt-icon-btn" onclick="window.open('${imgUrl}', '_blank')" title="فتح الفيديو">↗️</button>
+                  </div>
                 </div>
               </div>
-              <div class="chat-img-body">
-                <img src="${imgUrl}" alt="${escapeHtml(promptText)}" class="chat-rendered-img" onclick="window.open('${imgUrl}', '_blank')" loading="eager" />
+            `;
+          } else {
+            imgCard.innerHTML = `
+              <div class="chatgpt-img-card">
+                <div class="chatgpt-img-container">
+                  <img src="${imgUrl}" alt="${escapeHtml(promptText)}" class="chatgpt-rendered-img" onclick="window.open('${imgUrl}', '_blank')" loading="eager" />
+                  <div class="chatgpt-img-actions">
+                    <button class="chatgpt-icon-btn" onclick="downloadImageFile('${imgUrl}', '${finalDownload}')" title="تحميل الصورة">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    </button>
+                    <button class="chatgpt-icon-btn" onclick="window.open('${imgUrl}', '_blank')" title="عرض بالحجم الكامل">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div class="chat-img-caption">✨ ${escapeHtml(promptText)}</div>
-            </div>
-          `;
+            `;
+          }
           contentWrap.appendChild(imgCard);
         }
       }
@@ -1491,6 +1840,40 @@ function showAssistantDialogue(data) {
   scrollDialogueToBottom();
   // Attach raw code to code-card run buttons for this bubble
   setTimeout(_attachPendingCodeBlocks, 0);
+}
+
+// دالة نسخ رد سمير مباشرة إلى الحافظة
+window.copyBubbleText = function(btn) {
+  try {
+    const bubble = btn.closest('.assistant-bubble');
+    if (!bubble) return;
+    const content = bubble.querySelector('.bubble-content');
+    if (!content) return;
+    const text = content.innerText || content.textContent || '';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        showToast('تم نسخ الرد بنجاح 📋');
+      }).catch(() => {
+        _fallbackCopyText(text);
+      });
+    } else {
+      _fallbackCopyText(text);
+    }
+  } catch (err) {
+    showToast('تعذر النسخ للحافظة');
+  }
+};
+
+function _fallbackCopyText(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+  showToast('تم نسخ الرد بنجاح 📋');
 }
 
 function scrollDialogueToBottom(forceSmooth = false) {
@@ -1639,11 +2022,13 @@ async function resumeConversation(convId, title) {
       const msgs = await res.json();
       if (msgs && msgs.length > 0) {
         msgs.forEach(m => {
+          const mContent = (m.content || '').trim();
+          if (!mContent) return;
           if (m.sender === 'user') {
-            showUserDialogue(m.content);
+            showUserDialogue(mContent);
           } else {
             showAssistantDialogue({
-              text: m.content,
+              text: mContent,
               model: m.model || 'Gemini 3.5',
               toolCalls: []
             });
@@ -1672,16 +2057,51 @@ async function deleteConversation(convId) {
   }
 }
 
+function renderWelcomeHero() {
+  if (!DOM.dialogueScrollArea) return;
+  let hero = document.getElementById('chat-welcome-hero');
+  if (!hero) {
+    hero = document.createElement('div');
+    hero.className = 'chat-welcome-hero';
+    hero.id = 'chat-welcome-hero';
+    hero.innerHTML = `
+      <div class="welcome-orb-mini">⚡</div>
+      <h2 class="welcome-title">مرحباً بك، أنا سمير</h2>
+      <p class="welcome-subtitle">مساعدك الذكي الشخصي — اسألني أي سؤال أو اختر مما يلي:</p>
+      <div class="welcome-suggestions">
+        <button type="button" class="suggestion-chip" onclick="applySuggestion('ابحث في الإنترنت عن آخر الأخبار اليوم ولخصها لي')">🔍 آخر الأخبار اليوم</button>
+        <button type="button" class="suggestion-chip" onclick="applySuggestion('اقترح 5 أفكار مشاريع تقنية مبتكرة باستخدام الذكاء الاصطناعي')">💡 اقتراح أفكار مشاريع</button>
+        <button type="button" class="suggestion-chip" onclick="applySuggestion('ساعدني في صياغة رسالة رسمية احترافية')">📝 صياغة رسالة رسمية</button>
+      </div>
+    `;
+    DOM.dialogueScrollArea.appendChild(hero);
+  } else {
+    hero.classList.remove('hidden');
+  }
+}
+
+window.applySuggestion = function(text) {
+  if (!text) return;
+  if (DOM.textInput) {
+    DOM.textInput.value = text;
+  }
+  handleSendText(text);
+};
+
 function startNewSession() {
   CONFIG.sessionId = 'samir_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
   state.activeConversationId = null;
 
-  if (DOM.dialogueScrollArea) DOM.dialogueScrollArea.innerHTML = '';
+  if (DOM.dialogueScrollArea) {
+    DOM.dialogueScrollArea.innerHTML = '';
+    renderWelcomeHero();
+  }
   if (DOM.userCard) DOM.userCard.classList.add('hidden');
   if (DOM.assistantCard) DOM.assistantCard.classList.add('hidden');
 
   stopAudioPlayback();
   setOrbState('idle');
+  document.body.classList.remove('chat-started');
   if (DOM.drawerOverlay) DOM.drawerOverlay.classList.add('hidden');
   showToast('بدأت محادثة جديدة مع سمير ⚡');
 }
@@ -1690,22 +2110,22 @@ function startNewSession() {
    8. EYE-COMFORTABLE SETTINGS MODAL (لوحة الإعدادات)
    ═════════════════════════════════════════════════════ */
 const AVAILABLE_VOICES = [
-  { id: 'ar-SA-HamedNeural', name: 'حامد — Hamed (مجاني 100%)', desc: 'عربي فصيح رجالي فخم وواثق — بدون استهلاك أي رصيد 🇸🇦', icon: '🇸🇦', isFree: true },
-  { id: 'ar-SA-ZariyahNeural', name: 'زارية — Zariyah (مجانية 100%)', desc: 'عربي فصيح نسائي ناعم ومريح — بدون استهلاك رصيد 🎙️', icon: '🎙️', isFree: true },
-  { id: 'ar-EG-ShakirNeural', name: 'شاكر — Shakir (مجاني 100%)', desc: 'عربي مصري دافئ وسريع التفاعل — بدون استهلاك رصيد 🇪🇬', icon: '🇪🇬', isFree: true },
-  { id: 'ar-EG-SalmaNeural', name: 'سلمى — Salma (مجانية 100%)', desc: 'عربي مصري نسائي مشرق وعالي الوضوح — مجاني 100% 🇪🇬', icon: '🇪🇬', isFree: true },
-  { id: 'ar-AE-HamdanNeural', name: 'حمدان — Hamdan (مجاني 100%)', desc: 'خليجي إماراتي فخم ووقور كالمعلقين الرسميين 🇦🇪', icon: '🇦🇪', isFree: true },
-  { id: 'ar-AE-FatimaNeural', name: 'فاطمة — Fatima (مجانية 100%)', desc: 'خليجي إماراتي نسائي راقٍ وهادئ للأذن 🇦🇪', icon: '🇦🇪', isFree: true },
-  { id: 'ar-LB-RamiNeural', name: 'رامي — Rami (مجاني 100%)', desc: 'شامي لبناني شبابي عصري وتقني 🇱🇧', icon: '🇱🇧', isFree: true },
-  { id: 'ar-LB-LaylaNeural', name: 'ليلى — Layla (مجانية 100%)', desc: 'شامي لبناني نسائي ناعم ومريح للسرد 🇱🇧', icon: '🇱🇧', isFree: true },
-  { id: 'ar-JO-TaimNeural', name: 'تيم — Taim (مجاني 100%)', desc: 'أردني حماسي واثق ونشيط 🇯🇴', icon: '🇯🇴', isFree: true },
-  { id: 'ar-JO-SanaNeural', name: 'سناء — Sana (مجانية 100%)', desc: 'أردني إخباري وقور ومخارج حروف واضحة 🇯🇴', icon: '🇯🇴', isFree: true },
-  { id: 'ar-MA-JamalNeural', name: 'جمال — Jamal (مجاني 100%)', desc: 'مغربي هادئ ومتقن للنصوص الطويلة 🇲🇦', icon: '🇲🇦', isFree: true },
-  { id: 'ar-IQ-BasselNeural', name: 'باسل — Bassel (مجاني 100%)', desc: 'عراقي عميق وثائقي ذو هيبة وفخامة 🇮🇶', icon: '🇮🇶', isFree: true },
-  { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam — آدم (ElevenLabs)', desc: 'طبيعي ودافئ وواثق (يتطلب مفتاح sk_ ورصيد)', icon: '✨', isFree: false },
-  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah — سارة (ElevenLabs)', desc: 'صوت نسائي واثق ومريح للأذن (ElevenLabs)', icon: '✨', isFree: false },
-  { id: 'nPczCjzI2devNBz1zQrb', name: 'Brian — برايان (ElevenLabs)', desc: 'رجالي فخم وإخباري كالمعلقين الوثائقيين', icon: '✨', isFree: false },
-  { id: 'hpp4J3VqNfWAUOO0d1Us', name: 'Bella — بيلا (ElevenLabs)', desc: 'صوت ناعم ومشرق، نبرة لطيفة وودودة', icon: '✨', isFree: false },
+  { id: 'fish:10c5c2a37a284a81bb0cf3c53955d795', name: 'سلطان — بشري نقي وهادئ (الافتراضي)', desc: 'صوت بشري نقي جداً بدون ضوضاء، متزن وطبيعي (عربي/EN) 🎙️', icon: '🐟', isFree: true },
+  { id: 'fish:fd176117735446968cca7911ee4da42b', name: 'راشد — عميق ستوديو نقي جداً', desc: 'صوت عميق (115Hz) بنقاء استوديو فائق (SNR 57.7dB) بدون ضوضاء 🎙️', icon: '🎙️', isFree: true },
+  { id: 'fish:c533f6b72d144c79a4101e6aeafec105', name: 'طارق — عميق جداً وواثق', desc: 'صوت رجالي عميق (99Hz) ورصين خالٍ من التشويش 🎙️', icon: '🎙️', isFree: true },
+  { id: 'fish:b9a79210c4ac4ae79a1e261b08c24c53', name: 'عمران — عميق سردي ووقور', desc: 'صوت عميق (95.8Hz) دافئ ومناسب للسرد والشرح 🎙️', icon: '🎙️', isFree: true },
+  { id: 'fish:f2abb5a820ea4680bd66302e2fcae4d4', name: 'وليد — جهوري عميق للغاية', desc: 'أعمق صوت رجالي (87.7Hz) بنبرة جهورية فخمة 🎙️', icon: '🎙️', isFree: true },
+  { id: 'fish:c5e29b662aa34473b289946d2c7345f6', name: 'باسل — عميق وموزون', desc: 'صوت عميق (97.6Hz) بإيقاع هادئ وموزون 🎙️', icon: '🎙️', isFree: true },
+  { id: 'fish:3e5728b4258441a691ebcdb3b28fa921', name: 'آدم — تعليمي واضح ودافئ', desc: 'صوت رجالي واضح ونقي (SNR 57dB) بمخارج حروف متزنة ✨', icon: '🐟', isFree: true },
+  { id: 'fish:4ae8035412204244b482d33a642a7c46', name: 'كريم — رجالي سلس ونقي', desc: 'صوت سلس بنقاء عالٍ جداً (SNR 50.2dB) بالعربية والإنجليزية ✨', icon: '🐟', isFree: true },
+  { id: 'fish:e82e453034a84376a14bb8438fafe9a3', name: 'أحمد — تعليمي حيوي (أسلوب الدحيح)', desc: 'صوت تعليمي حيوي ونقي (SNR 48.1dB) للشرح والتبسيط ⚡', icon: '🐟', isFree: true },
+  { id: 'fish:97fc56d653504dbdab60624563726bab', name: 'يوسف — شبابي طبيعي ومتزن', desc: 'صوت شاب طبيعي وسلس بدون تقلبات حادة في النبرة ⚡', icon: '🐟', isFree: true },
+  { id: 'fish:5d4de7399b2a467a9ef610f1902fee2d', name: 'فيصل — ستوديو دافئ وودود', desc: 'صوت استوديو دافئ ونقي (SNR 45.7dB) ✨', icon: '🐟', isFree: true },
+  { id: 'fish:4ac8915eb1e04bb5a46d1e1889222f75', name: 'شام — ناعمة وعفوية (شامي / أبيض)', desc: 'أنقى صوت نسائي (SNR 63.6dB) بلهجة شامية لطيفة 🌸', icon: '🌸', isFree: true },
+  { id: 'fish:17570988ac824a41906c75f1cb0c4fd8', name: 'سارة — هادئة وثابتة (خليجي / أبيض)', desc: 'صوت نسائي هادئ جداً وبأعلى ثبات في النبرة 💼', icon: '🌸', isFree: true },
+  { id: 'fish:8c476d81a36a40d68975b5cd6640f028', name: 'عبير — دافئة وواضحة (خليجي / أبيض)', desc: 'صوت نسائي دافئ ونقي (SNR 44.6dB) 🌺', icon: '🌸', isFree: true },
+  { id: 'fish:1d785d369dbf41589e421f4c72713629', name: 'ليلى — دافئة ومريحة', desc: 'صوت نسائي ناعم ودافئ ونقي (SNR 50dB) 🌺', icon: '🌸', isFree: true },
+  { id: 'fish:866bfff1e980487f8daddca208e920be', name: 'ميرا — ناعمة وشبابية', desc: 'صوت أنثوي ناعم وخفيف ونقي 🌸', icon: '🌸', isFree: true },
 ];
 
 async function playVoicePreview(voiceId) {
@@ -1737,6 +2157,10 @@ function updateQuickVoiceButtonLabel(voiceId) {
 }
 
 function initVoiceSettings() {
+  if (!AVAILABLE_VOICES.some(v => v.id === state.activeVoiceId)) {
+    state.activeVoiceId = AVAILABLE_VOICES[0].id;
+    localStorage.setItem('samir_active_voice', state.activeVoiceId);
+  }
   if (!DOM.voiceCardsGrid) return;
   DOM.voiceCardsGrid.innerHTML = '';
   updateQuickVoiceButtonLabel(state.activeVoiceId);
@@ -1842,7 +2266,11 @@ async function saveSettings() {
     const qwenKey = document.getElementById('setting-qwen-key')?.value?.trim();
     const geminiKey = document.getElementById('setting-gemini-key')?.value?.trim();
     const groqKey = document.getElementById('setting-groq-key')?.value?.trim();
-    if (qwenKey || geminiKey || groqKey) {
+    const claudeKey = document.getElementById('setting-claude-key')?.value?.trim();
+    const openaiKey = document.getElementById('setting-openai-key')?.value?.trim();
+    const elevenlabsKey = document.getElementById('setting-elevenlabs-key')?.value?.trim();
+
+    if (qwenKey || geminiKey || groqKey || claudeKey || openaiKey || elevenlabsKey) {
       try {
         await fetch(`${CONFIG.httpBase}/api/v1/providers/keys`, {
           method: 'POST',
@@ -1851,8 +2279,14 @@ async function saveSettings() {
             qwen_api_key: qwenKey || undefined,
             gemini_api_key: geminiKey || undefined,
             groq_api_key: groqKey || undefined,
+            claude_api_key: claudeKey || undefined,
+            openai_api_key: openaiKey || undefined,
+            elevenlabs_api_key: elevenlabsKey || undefined,
           })
         });
+        localStorage.setItem('samir_keys_cache', JSON.stringify({
+          gemini: geminiKey, groq: groqKey, claude: claudeKey, openai: openaiKey, qwen: qwenKey
+        }));
       } catch (ex) {
         console.warn('[Samir] Could not save API keys:', ex);
       }
@@ -1860,8 +2294,57 @@ async function saveSettings() {
 
     showToast('تم حفظ جميع الإعدادات والمحركات بنجاح ⚙️');
     if (DOM.settingsModal) DOM.settingsModal.classList.add('hidden');
+    loadSettingsKeys();
   } catch (e) {
     showToast('حدث خطأ أثناء حفظ الإعدادات');
+  }
+}
+
+async function loadSettingsKeys() {
+  try {
+    const res = await fetch(`${CONFIG.httpBase}/api/v1/providers/keys`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.status === 'success' && data.keys) {
+      const k = data.keys;
+      const setKeyVal = (id, keyObj) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (keyObj?.key && !el.value) {
+          el.value = keyObj.key;
+        }
+        const lbl = el.previousElementSibling;
+        if (lbl) {
+          let badge = lbl.querySelector('.key-status-indicator');
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'key-status-indicator';
+            badge.style.cssText = 'color:#00e5ff;font-size:11px;margin-right:8px;font-weight:700;';
+            lbl.appendChild(badge);
+          }
+          if (keyObj?.configured) {
+            badge.textContent = `✓ متصل ومفعّل (${keyObj.masked || 'نشط'})`;
+            badge.style.color = '#00e5ff';
+          } else {
+            badge.textContent = '○ غير مدخل (اختياري)';
+            badge.style.color = '#94a3b8';
+          }
+        }
+      };
+
+      setKeyVal('setting-gemini-key', k.gemini);
+      setKeyVal('setting-groq-key', k.groq);
+      setKeyVal('setting-claude-key', k.claude);
+      setKeyVal('setting-openai-key', k.openai);
+      setKeyVal('setting-qwen-key', k.qwen);
+      setKeyVal('setting-elevenlabs-key', k.elevenlabs);
+
+      if (data.default_provider && DOM.settingDefaultProvider) {
+        DOM.settingDefaultProvider.value = data.default_provider;
+      }
+    }
+  } catch (err) {
+    console.warn('[Samir] Failed to load provider keys:', err);
   }
 }
 
@@ -2130,6 +2613,30 @@ function setupEventListeners() {
   if (DOM.settingsBtn) {
     DOM.settingsBtn.addEventListener('click', () => {
       if (DOM.settingsModal) DOM.settingsModal.classList.remove('hidden');
+      loadSettingsKeys();
+      checkVoiceQuota();
+    });
+  }
+
+  // ChatGPT Mobile Navigation Listeners
+  if (DOM.btnMobileDrawer) {
+    DOM.btnMobileDrawer.addEventListener('click', () => {
+      if (DOM.drawerOverlay) DOM.drawerOverlay.classList.remove('hidden');
+      loadConversationsList();
+    });
+  }
+
+  if (DOM.btnMobileNewChat) {
+    DOM.btnMobileNewChat.addEventListener('click', () => {
+      startNewSession();
+      showToast('تم بدء محادثة جديدة ✨');
+    });
+  }
+
+  if (DOM.btnMobileSettings) {
+    DOM.btnMobileSettings.addEventListener('click', () => {
+      if (DOM.settingsModal) DOM.settingsModal.classList.remove('hidden');
+      loadSettingsKeys();
       checkVoiceQuota();
     });
   }
@@ -2181,7 +2688,13 @@ function setupEventListeners() {
 
   if (DOM.btnClearDialogue) {
     DOM.btnClearDialogue.addEventListener('click', () => {
-      if (DOM.dialogueScrollArea) DOM.dialogueScrollArea.innerHTML = '';
+      if (DOM.dialogueScrollArea) {
+        DOM.dialogueScrollArea.innerHTML = '';
+        renderWelcomeHero();
+      }
+      if (DOM.userCard) DOM.userCard.classList.add('hidden');
+      if (DOM.assistantCard) DOM.assistantCard.classList.add('hidden');
+      document.body.classList.remove('chat-started');
       showToast('تم مسح شاشة الحوار 🧹');
     });
   }
@@ -2211,25 +2724,27 @@ function setupEventListeners() {
 
   // Send Button (Works reliably on mobile touch and PC click)
   if (DOM.sendBtn) {
+    let lastSendTap = 0;
     const triggerSend = (e) => {
-      if (e) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
+      if (e) e.preventDefault();
+      const now = Date.now();
+      if (now - lastSendTap < 350) return;
+      lastSendTap = now;
       handleSendText();
     };
     DOM.sendBtn.addEventListener('click', triggerSend);
-    DOM.sendBtn.addEventListener('touchend', triggerSend);
+    DOM.sendBtn.addEventListener('touchend', triggerSend, { passive: false });
   }
 
-  // Enter to send in text input
+  // Enter / Go / Send on both PC and mobile soft keyboards
   if (DOM.textInput) {
-    DOM.textInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
+    const onEnterKey = (e) => {
+      if (e.key === 'Enter' || e.keyCode === 13) {
         e.preventDefault();
         handleSendText();
       }
-    });
+    };
+    DOM.textInput.addEventListener('keydown', onEnterKey);
   }
 
   // Provider Select listener
@@ -2342,7 +2857,7 @@ function setupEventListeners() {
   // ── Screen Vision Button (مشاركة الشاشة الحية ومراقبتها) ───────────────────
   if (DOM.screenBtn) {
     DOM.screenBtn.addEventListener('click', () => {
-      if (state.activeVisionStream && state.visionMode === 'screen') {
+      if ((state.activeVisionStream || state.serverScreenActive) && state.visionMode === 'screen') {
         stopVisionStream();
       } else {
         startScreenVision();
@@ -2543,6 +3058,11 @@ function setupEventListeners() {
     closeMobileCommandsMenu();
     WakeWordEngine.toggle();
   });
+  document.getElementById('mcmd-call-mode')?.addEventListener('click', () => {
+    closeMobileCommandsMenu();
+    if (state.callModeActive) endCallMode();
+    else startCallMode();
+  });
   document.getElementById('mcmd-history')?.addEventListener('click', () => {
     closeMobileCommandsMenu();
     if (DOM.drawerOverlay) DOM.drawerOverlay.classList.remove('hidden');
@@ -2571,6 +3091,22 @@ function setupEventListeners() {
       DOM.textInput.value = 'شغل موسيقى هادئة على سبوتيفاي';
       handleSendText('شغل موسيقى هادئة على سبوتيفاي');
       DOM.textInput.value = '';
+    }
+  });
+  document.getElementById('mcmd-screen')?.addEventListener('click', () => {
+    closeMobileCommandsMenu();
+    if ((state.activeVisionStream || state.serverScreenActive) && state.visionMode === 'screen') {
+      stopVisionStream();
+    } else {
+      startScreenVision();
+    }
+  });
+  document.getElementById('mcmd-camera')?.addEventListener('click', () => {
+    closeMobileCommandsMenu();
+    if (state.activeVisionStream && state.visionMode === 'camera') {
+      stopVisionStream();
+    } else {
+      startCameraVision();
     }
   });
   document.getElementById('mcmd-screenshot')?.addEventListener('click', () => {
@@ -2772,21 +3308,44 @@ const WakeWordEngine = {
   isListeningWakeWord: false,
   activeSpeechTimer: null,
   restartTimeout: null,
+  useBackendFallback: false,
+  backendStream: null,
+  backendAudioCtx: null,
+  backendAnalyser: null,
+  backendVadTimer: null,
+  backendRecorder: null,
+  backendRecordingActive: false,
+  lastWakeTriggerAt: 0,
+
+  normalizeArabic(text) {
+    if (!text) return '';
+    return text
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0610-\u061A\u0670\u06D6-\u06ED]/g, '')
+      .replace(/[أإآ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .replace(/[،,.!?؟]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  },
+
+  extractWakeMatch(text) {
+    const norm = this.normalizeArabic(text);
+    if (!norm) return null;
+    const keywords = ['يا سمير', 'ياسمير', 'سمير', 'سامير', 'سميره', 'سميري', 'samir', 'hey samir', 'sameer'];
+    const matched = keywords.some((kw) => norm.includes(kw));
+    if (!matched) return null;
+
+    let cleanCmd = norm;
+    keywords.forEach((kw) => {
+      cleanCmd = cleanCmd.replace(new RegExp(kw, 'gi'), '');
+    });
+    cleanCmd = cleanCmd.trim();
+    return { raw: text.trim(), norm, cleanCmd };
+  },
 
   init() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      console.warn('[WakeWord] SpeechRecognition not supported in this browser. Use Chrome or Edge for wake word functionality.');
-      if (DOM.btnWakeWord) {
-        DOM.btnWakeWord.title = 'خاصية النداء الصوتي (يا سمير) تحتاج Chrome أو Edge';
-        DOM.btnWakeWord.style.opacity = '0.5';
-        DOM.btnWakeWord.onclick = () => showToast('⚠️ خاصية النداء الصوتي تحتاج متصفح Chrome أو Edge');
-      }
-      return;
-    }
-    console.log('[WakeWord] SpeechRecognition API available ✓');
-
-
     const saved = localStorage.getItem('samir_wake_word_active');
     this.enabled = saved === null ? true : saved === 'true';
 
@@ -2794,17 +3353,49 @@ const WakeWordEngine = {
       DOM.btnWakeWord.addEventListener('click', () => this.toggle());
     }
 
-    this.createRecognition();
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const isElectron = !!(window && ((window.process && window.process.type) || window.electronAPI));
+
+    // في تطبيق Electron أو المتصفحات التي لا تدعم Web Speech API، نفعّل محرك الاستماع الخلفي فوراً
+    if (!SpeechRecognition || isElectron) {
+      console.log('[WakeWord] Using Backend VAD + STT Wake Listener (always-on mode).');
+      this.useBackendFallback = true;
+    } else {
+      console.log('[WakeWord] SpeechRecognition API available ✓');
+      this.createRecognition();
+    }
+
     this.updateUI();
 
     if (this.enabled) {
       this.resumeListening();
     }
+
+    // فك قفل المتصفح عند أول تفاعل إذا منع المتصفح الميكروفون التلقائي قبل نقرة المستخدم
+    const unlockWake = () => {
+      if (this.backendAudioCtx && this.backendAudioCtx.state === 'suspended') {
+        this.backendAudioCtx.resume().catch(() => {});
+      }
+      if (this.enabled && !this.isListeningWakeWord && !state.isRecording && !state.isPlayingAudio) {
+        this.resumeListening();
+      }
+    };
+    document.addEventListener('pointerdown', unlockWake, { passive: true });
+    document.addEventListener('keydown', unlockWake, { passive: true });
+
+    // حارس دوري لإعادة تشغيل الاستماع تلقائياً إذا توقف لأي سبب
+    if (!this._watchdogInterval) {
+      this._watchdogInterval = setInterval(() => {
+        if (this.enabled && !this.isListeningWakeWord && !state.isRecording && !state.isPlayingAudio) {
+          this.resumeListening();
+        }
+      }, 5000);
+    }
   },
 
   createRecognition() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
+    if (!SpeechRecognition || this.useBackendFallback) return;
 
     try {
       if (this.recognition) {
@@ -2826,65 +3417,233 @@ const WakeWordEngine = {
       this.recognition.onresult = (event) => {
         if (state.isPlayingAudio || state.isRecording) return;
 
-        let transcript = '';
+        const candidates = [];
         for (let i = event.resultIndex; i < event.results.length; ++i) {
-          transcript += event.results[i][0].transcript.toLowerCase();
+          const res = event.results[i];
+          for (let alt = 0; alt < res.length; alt++) {
+            if (res[alt]?.transcript) candidates.push(res[alt].transcript);
+          }
         }
 
-        const keywords = ['سمير', 'يا سمير', 'سميره', 'يا سميرة', 'سالم', 'سامر', 'samir', 'hey samir'];
-        const matched = keywords.some(kw => transcript.includes(kw));
+        let match = null;
+        for (const cand of candidates) {
+          match = this.extractWakeMatch(cand);
+          if (match) break;
+        }
 
-        if (matched) {
-          console.log('[WakeWord] Detected Samir wake keyword:', transcript);
-          // فحص إذا كان المستخدم قد نطق الأمر كاملاً مع اسم سمير (مثل: "سمير افتح يوتيوب" أو "يا سمير كم الساعة")
-          let cleanCmd = transcript;
-          keywords.forEach(kw => {
-            cleanCmd = cleanCmd.replace(new RegExp(kw, 'gi'), '');
-          });
-          cleanCmd = cleanCmd.replace(/[،,.]/g, '').trim();
+        if (match) {
+          const now = Date.now();
+          if (now - this.lastWakeTriggerAt < 2000) return;
+          this.lastWakeTriggerAt = now;
 
-          if (cleanCmd.length >= 3) {
-            console.log('[WakeWord] Full command recognized with wake word:', cleanCmd);
+          console.log('[WakeWord] Detected Samir wake keyword:', match.raw);
+          if (match.cleanCmd.length >= 2) {
             this.pauseListening();
             this.playWakeChime();
-            showToast(`🎙️ جاري تنفيذ أمرك: "${transcript}"`);
-            state.isTypingInteraction = false;
-            handleSendText(transcript);
-            return;
+            showToast(`🎙️ جاري تنفيذ أمرك: "${match.raw}"`);
+            handleSendText(match.raw, { sendTts: true });
+          } else {
+            // المستخدم نادى "سمير" أو "يا سمير" فقط — نظهر أنه يسمع ونفتح الميكروفون مع إرسال تلقائي بعد 1.5 ثانية صمت
+            this.triggerActivation();
           }
-
-          this.triggerActivation();
         }
       };
 
       this.recognition.onerror = (e) => {
-        if (e.error === 'network') {
-          // يحدث هذا الخطأ عند استخدام HTTP بدلاً من HTTPS
-          // SpeechRecognition يحتاج HTTPS في بعض المتصفحات
-          console.warn('[WakeWord] Network error — SpeechRecognition يحتاج HTTPS أو localhost. جاري المحاولة مرة أخرى...');
-          this.isListeningWakeWord = false;
-          // أعد المحاولة بعد تأخير أطول لتجنب التكرار المتسارع
-          clearTimeout(this.restartTimeout);
-          this.restartTimeout = setTimeout(() => this.resumeListening(), 5000);
-        } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
-          console.debug('[WakeWord] Recognition note:', e.error);
-        }
+        console.warn('[WakeWord] SpeechRecognition error:', e.error);
         this.isListeningWakeWord = false;
+        if (e.error === 'network' || e.error === 'service-not-allowed') {
+          console.warn('[WakeWord] Switching to Backend VAD + STT Wake Listener...');
+          this.useBackendFallback = true;
+          this.pauseListening();
+          setTimeout(() => this.resumeListening(), 300);
+          return;
+        }
+        if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          clearTimeout(this.restartTimeout);
+          this.restartTimeout = setTimeout(() => this.resumeListening(), 2000);
+        }
       };
 
       this.recognition.onend = () => {
         this.isListeningWakeWord = false;
-        if (this.enabled && !state.isRecording && !state.isPlayingAudio) {
+        if (this.enabled && !this.useBackendFallback && !state.isRecording && !state.isPlayingAudio) {
           clearTimeout(this.restartTimeout);
           this.restartTimeout = setTimeout(() => {
             this.resumeListening();
-          }, 400);
+          }, 350);
         }
         this.updateUI();
       };
     } catch (err) {
-      console.warn('[WakeWord] Init error:', err);
+      console.warn('[WakeWord] Init error, falling back to backend listener:', err);
+      this.useBackendFallback = true;
     }
+  },
+
+  async startBackendWakeListener() {
+    if (!this.enabled || state.isRecording || state.isPlayingAudio || this.isListeningWakeWord) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+
+    try {
+      if (!this.backendStream || !this.backendStream.active) {
+        this.backendStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      }
+
+      if (!this.backendAudioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        this.backendAudioCtx = new AudioCtx();
+      }
+      if (this.backendAudioCtx.state === 'suspended') {
+        await this.backendAudioCtx.resume().catch(() => {});
+      }
+
+      const source = this.backendAudioCtx.createMediaStreamSource(this.backendStream);
+      this.backendAnalyser = this.backendAudioCtx.createAnalyser();
+      this.backendAnalyser.fftSize = 512;
+      source.connect(this.backendAnalyser);
+
+      const dataArray = new Uint8Array(this.backendAnalyser.fftSize);
+      this.isListeningWakeWord = true;
+      this.updateUI();
+
+      let speechStartTime = 0;
+      let silenceStartTime = 0;
+
+      const triggerClipCapture = () => {
+        if (this.backendRecordingActive || !this.backendStream || state.isRecording || state.isPlayingAudio) return;
+        this.backendRecordingActive = true;
+
+        let mimeType = '';
+        for (const mt of ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']) {
+          if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mt)) {
+            mimeType = mt;
+            break;
+          }
+        }
+
+        let chunks = [];
+        let rec;
+        try {
+          rec = mimeType ? new MediaRecorder(this.backendStream, { mimeType }) : new MediaRecorder(this.backendStream);
+        } catch (err) {
+          this.backendRecordingActive = false;
+          return;
+        }
+        this.backendRecorder = rec;
+
+        rec.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+
+        rec.onstop = () => {
+          this.backendRecordingActive = false;
+          if (!chunks.length || state.isRecording) return;
+          const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+          if (blob.size < 1200) return;
+
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const b64 = (reader.result || '').split(',')[1];
+            if (b64 && state.ws && state.ws.readyState === WebSocket.OPEN) {
+              wsSend({
+                type: 'wake_check',
+                audio: b64,
+                voice: state.activeVoiceId,
+              });
+            }
+          };
+          reader.readAsDataURL(blob);
+        };
+
+        try {
+          rec.start();
+        } catch (err) {
+          this.backendRecordingActive = false;
+          return;
+        }
+
+        const startedAt = Date.now();
+        silenceStartTime = Date.now();
+
+        const watchStop = setInterval(() => {
+          if (!this.enabled || state.isRecording || state.isPlayingAudio || !this.backendAnalyser) {
+            clearInterval(watchStop);
+            if (rec.state === 'recording') {
+              try { rec.stop(); } catch (e) {}
+            }
+            return;
+          }
+          this.backendAnalyser.getByteTimeDomainData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            const v = (dataArray[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / dataArray.length);
+          const now = Date.now();
+
+          if (rms > 0.012) {
+            silenceStartTime = now;
+          }
+          // أوقف التسجيل بعد 650ms صمت أو بحد أقصى 4.2 ثانية
+          if ((now - startedAt > 750 && now - silenceStartTime > 650) || (now - startedAt > 4200)) {
+            clearInterval(watchStop);
+            if (rec.state === 'recording') {
+              try { rec.stop(); } catch (e) {}
+            }
+          }
+        }, 80);
+      };
+
+      if (this.backendVadTimer) clearInterval(this.backendVadTimer);
+      this.backendVadTimer = setInterval(() => {
+        if (!this.enabled || !this.isListeningWakeWord || state.isRecording || state.isPlayingAudio || this.backendRecordingActive) {
+          speechStartTime = 0;
+          return;
+        }
+        if (!this.backendAnalyser) return;
+        this.backendAnalyser.getByteTimeDomainData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          const v = (dataArray[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / dataArray.length);
+        const now = Date.now();
+        if (rms > 0.014) {
+          if (!speechStartTime) speechStartTime = now;
+          if (now - speechStartTime >= 160) {
+            speechStartTime = 0;
+            triggerClipCapture();
+          }
+        } else {
+          speechStartTime = 0;
+        }
+      }, 80);
+    } catch (err) {
+      console.warn('[WakeWord] Backend mic listener error:', err);
+      this.isListeningWakeWord = false;
+      this.updateUI();
+    }
+  },
+
+  stopBackendWakeListener() {
+    if (this.backendVadTimer) {
+      clearInterval(this.backendVadTimer);
+      this.backendVadTimer = null;
+    }
+    if (this.backendRecorder && this.backendRecorder.state === 'recording') {
+      try { this.backendRecorder.stop(); } catch (e) {}
+    }
+    this.backendRecordingActive = false;
+    this.isListeningWakeWord = false;
   },
 
   playWakeChime() {
@@ -2922,8 +3681,6 @@ const WakeWordEngine = {
 
     await startRecording();
 
-    // نعتمد على كاشف الصمت الذكي (1.25 ثانية) للإرسال التلقائي
-    // ونضع مؤقت أمان أقصى 30 ثانية فقط في حال لم يتكلم المستخدم نهائياً
     if (this.activeSpeechTimer) clearTimeout(this.activeSpeechTimer);
     this.activeSpeechTimer = setTimeout(() => {
       if (state.isRecording) {
@@ -2933,41 +3690,53 @@ const WakeWordEngine = {
   },
 
   pauseListening() {
-    if (!this.recognition) return;
-    try {
-      this.recognition.abort();
-    } catch (e) {}
+    clearTimeout(this.restartTimeout);
+    this.restartTimeout = null;
+    if (this.recognition) {
+      try {
+        this.recognition.onend = null;
+        this.recognition.abort();
+      } catch (e) {}
+      this.recognition = null;
+    }
+    this.stopBackendWakeListener();
     this.isListeningWakeWord = false;
+    this.updateUI();
   },
 
   resumeListening() {
     if (!this.enabled || state.isRecording || state.isPlayingAudio) return;
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
     if (this.isListeningWakeWord) return;
 
-    // Always create fresh recognition instance for reliability
+    if (this.useBackendFallback) {
+      this.startBackendWakeListener();
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      this.useBackendFallback = true;
+      this.startBackendWakeListener();
+      return;
+    }
+
+    clearTimeout(this.restartTimeout);
     try {
       this.createRecognition();
       if (this.recognition) {
         this.recognition.start();
-        this.isListeningWakeWord = true;
       }
     } catch (e) {
-      // If InvalidStateError, try once more after small delay
       this.isListeningWakeWord = false;
-      clearTimeout(this.restartTimeout);
       this.restartTimeout = setTimeout(() => {
+        if (!this.enabled || state.isRecording || state.isPlayingAudio || this.isListeningWakeWord) return;
         try {
           this.createRecognition();
-          if (this.recognition) {
-            this.recognition.start();
-            this.isListeningWakeWord = true;
-          }
+          if (this.recognition) this.recognition.start();
         } catch (err) {
           console.debug('[WakeWord] Resume retry notice:', err);
         }
-      }, 800);
+      }, 900);
     }
   },
 
@@ -3105,25 +3874,179 @@ if ('serviceWorker' in navigator) {
    ═════════════════════════════════════════════════════════════════════════════ */
 async function startScreenVision() {
   try {
-    if (state.activeVisionStream) stopVisionStream();
+    if (state.activeVisionStream || state.serverScreenActive) stopVisionStream();
     initAudioContext();
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { cursor: 'always', displaySurface: 'monitor' },
-      audio: false,
-    });
-    setupVisionStream(stream, 'screen');
-    showToast('🖥️ تم بدء مشاركة الشاشة — سمير يراقب ما تفعله الآن');
+
+    // في تطبيق الأندرويد (Capacitor): مشاركة شاشة الهاتف نفسها عبر MediaProjection
+    const nativeScreenShare = window.Capacitor?.Plugins?.ScreenShare;
+    if (nativeScreenShare && typeof nativeScreenShare.startCapture === 'function') {
+      try {
+        await nativeScreenShare.startCapture();
+        await startNativePhoneScreenVision(nativeScreenShare);
+        return;
+      } catch (err) {
+        console.warn('[Vision] Native phone screen share canceled/failed:', err);
+        showToast('⚠️ تم إلغاء مشاركة شاشة الهاتف');
+        return;
+      }
+    }
+
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { cursor: 'always' },
+          audio: false,
+        });
+        setupVisionStream(stream, 'screen');
+        showToast('🖥️ تم بدء مشاركة الشاشة — سمير يراقب ما تفعله الآن');
+        return;
+      } catch (err) {
+        console.warn('[Vision] getDisplayMedia failed, checking fallback:', err);
+        // إذا ألغى المستخدم نافذة الاختيار يدوياً نتوقف، وإلا ننتقل للوضع الاحتياطي من السيرفر
+        if (err && err.name === 'AbortError') {
+          showToast('⚠️ تم إلغاء مشاركة الشاشة');
+          return;
+        }
+      }
+    }
+
+    await startServerScreenVision();
   } catch (err) {
-    console.warn('[Vision] Screen capture canceled or not supported:', err);
-    showToast('⚠️ تم إلغاء مشاركة الشاشة أو المتصفح لا يدعمها');
+    console.warn('[Vision] Screen capture error:', err);
+    showToast('⚠️ تعذر بدء مشاركة الشاشة');
   }
+}
+
+async function startNativePhoneScreenVision(nativeScreenShare) {
+  state.serverScreenActive = true;
+  state.visionMode = 'screen';
+  state.serverScreenLastB64 = null;
+
+  if (DOM.visionPip) DOM.visionPip.classList.remove('hidden');
+  if (DOM.pipTitle) DOM.pipTitle.textContent = '📱 مشاركة شاشة الهاتف لسمير';
+  if (DOM.pipSwitchCamera) DOM.pipSwitchCamera.style.display = 'none';
+  if (DOM.screenBtn) DOM.screenBtn.classList.add('streaming');
+  if (DOM.cameraBtn) DOM.cameraBtn.classList.remove('streaming');
+
+  if (DOM.visionVideo) DOM.visionVideo.style.display = 'none';
+  if (DOM.visionCanvas) {
+    DOM.visionCanvas.style.display = 'block';
+    DOM.visionCanvas.style.width = '100%';
+    DOM.visionCanvas.style.height = '100%';
+  }
+
+  const pollPhoneFrame = async () => {
+    if (!state.serverScreenActive) return;
+    try {
+      const data = await nativeScreenShare.getFrame();
+      if (data && data.base64) {
+        state.serverScreenLastB64 = data.base64;
+        if (DOM.visionCanvas) {
+          const img = new Image();
+          img.onload = () => {
+            if (!DOM.visionCanvas || !state.serverScreenActive) return;
+            DOM.visionCanvas.width = img.width;
+            DOM.visionCanvas.height = img.height;
+            const ctx = DOM.visionCanvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+          };
+          img.src = `data:${data.mime_type || 'image/jpeg'};base64,${data.base64}`;
+        }
+      }
+    } catch (e) {
+      console.debug('[Vision] Phone screen poll error:', e);
+    }
+  };
+
+  // انتظر لحظة قصيرة لالتقاط أول إطار من شاشة الهاتف
+  await new Promise((r) => setTimeout(r, 450));
+  await pollPhoneFrame();
+  state.serverScreenTimer = setInterval(pollPhoneFrame, 1800);
+  showToast('📱 تم بدء مشاركة شاشة هاتفك مع سمير!');
+}
+
+async function startServerScreenVision() {
+  state.serverScreenActive = true;
+  state.visionMode = 'screen';
+  state.serverScreenLastB64 = null;
+
+  if (DOM.visionPip) DOM.visionPip.classList.remove('hidden');
+  if (DOM.pipTitle) DOM.pipTitle.textContent = '🖥️ مراقبة الشاشة لسمير (مباشر)';
+  if (DOM.pipSwitchCamera) DOM.pipSwitchCamera.style.display = 'none';
+  if (DOM.screenBtn) DOM.screenBtn.classList.add('streaming');
+  if (DOM.cameraBtn) DOM.cameraBtn.classList.remove('streaming');
+
+  if (DOM.visionVideo) DOM.visionVideo.style.display = 'none';
+  if (DOM.visionCanvas) {
+    DOM.visionCanvas.style.display = 'block';
+    DOM.visionCanvas.style.width = '100%';
+    DOM.visionCanvas.style.height = '100%';
+  }
+
+  const refreshFrame = async () => {
+    if (!state.serverScreenActive) return;
+    try {
+      const res = await fetch(`${CONFIG.httpBase}/api/v1/screen/capture`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status === 'success' && data.base64) {
+        state.serverScreenLastB64 = data.base64;
+        if (DOM.visionCanvas) {
+          const img = new Image();
+          img.onload = () => {
+            if (!DOM.visionCanvas || !state.serverScreenActive) return;
+            DOM.visionCanvas.width = img.width;
+            DOM.visionCanvas.height = img.height;
+            const ctx = DOM.visionCanvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+          };
+          img.src = `data:${data.mime_type || 'image/jpeg'};base64,${data.base64}`;
+        }
+      }
+    } catch (e) {
+      console.debug('[Vision] Server screen poll error:', e);
+    }
+  };
+
+  await refreshFrame();
+  if (!state.serverScreenLastB64) {
+    stopVisionStream();
+    showToast('⚠️ تعذر التقاط الشاشة من السيرفر');
+    return;
+  }
+
+  state.serverScreenTimer = setInterval(refreshFrame, 2500);
+  showToast('🖥️ تم بدء مشاركة الشاشة — سمير يراقب شاشتك الآن');
 }
 
 async function startCameraVision(facing = state.cameraFacing) {
   try {
-    if (state.activeVisionStream) stopVisionStream();
+    if (state.activeVisionStream || state.serverScreenActive) stopVisionStream();
     initAudioContext();
     state.cameraFacing = facing;
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      // Fallback للمتصفحات على HTTP غير المشفّر: فتح كاميرا الهاتف مباشرة لالتقاط صورة وإرسالها لسمير
+      const camInput = document.createElement('input');
+      camInput.type = 'file';
+      camInput.accept = 'image/*';
+      camInput.capture = facing === 'user' ? 'user' : 'environment';
+      camInput.onchange = (ev) => {
+        const file = ev.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const b64 = (reader.result || '').split(',')[1];
+          if (b64) {
+            _sendVisionCapture(b64, 'انظر لهذه الصورة من كاميرتي واشرح ما تراه');
+          }
+        };
+        reader.readAsDataURL(file);
+      };
+      camInput.click();
+      return;
+    }
+
     const constraints = {
       video: {
         facingMode: { ideal: facing },
@@ -3151,12 +4074,18 @@ function setupVisionStream(stream, mode) {
   state.visionMode = mode;
 
   if (DOM.visionVideo) {
+    DOM.visionVideo.style.display = 'block';
+    DOM.visionVideo.setAttribute('playsinline', 'true');
+    DOM.visionVideo.muted = true;
     DOM.visionVideo.srcObject = stream;
     // ✅ FIX: wait for video to actually load frame data before allowing capture
     DOM.visionVideo.onloadeddata = () => {
       console.log('[Vision] Video ready, dimensions:', DOM.visionVideo.videoWidth, 'x', DOM.visionVideo.videoHeight);
     };
     DOM.visionVideo.play().catch((e) => console.log('Video play muted:', e));
+  }
+  if (DOM.visionCanvas) {
+    DOM.visionCanvas.style.display = 'none';
   }
 
   if (DOM.visionPip) {
@@ -3193,6 +4122,18 @@ function stopVisionStream() {
     state.activeVisionStream.getTracks().forEach((t) => t.stop());
     state.activeVisionStream = null;
   }
+  if (state.serverScreenTimer) {
+    clearInterval(state.serverScreenTimer);
+    state.serverScreenTimer = null;
+  }
+  if (state.serverScreenActive) {
+    const nativeScreenShare = window.Capacitor?.Plugins?.ScreenShare;
+    if (nativeScreenShare && typeof nativeScreenShare.stopCapture === 'function') {
+      nativeScreenShare.stopCapture().catch(() => {});
+    }
+  }
+  state.serverScreenActive = false;
+  state.serverScreenLastB64 = null;
   state.visionMode = null;
 
   if (state.visionWatchInterval) {
@@ -3206,6 +4147,10 @@ function stopVisionStream() {
 
   if (DOM.visionVideo) {
     DOM.visionVideo.srcObject = null;
+    DOM.visionVideo.style.display = 'block';
+  }
+  if (DOM.visionCanvas) {
+    DOM.visionCanvas.style.display = 'none';
   }
 
   if (DOM.visionPip) {
@@ -3218,6 +4163,9 @@ function stopVisionStream() {
 }
 
 function captureVisionFrame() {
+  if (state.serverScreenActive && state.serverScreenLastB64) {
+    return state.serverScreenLastB64;
+  }
   if (!DOM.visionVideo || !DOM.visionCanvas || !state.activeVisionStream) return null;
   const video = DOM.visionVideo;
   const canvas = DOM.visionCanvas;
@@ -3302,7 +4250,7 @@ function toggleAutoWatch(enabled) {
   if (enabled) {
     showToast('🟢 تم تفعيل المراقبة الذكية المستمرة لسمير (كل 12 ثانية)');
     state.visionWatchInterval = setInterval(() => {
-      if (state.currentOrbState === 'idle' && state.activeVisionStream) {
+      if (state.currentOrbState === 'idle' && (state.activeVisionStream || state.serverScreenActive)) {
         captureAndAnalyzeVision('راقب ما أفعله الآن على الشاشة بإيجاز');
       }
     }, 12000);
@@ -3449,8 +4397,8 @@ function snoozeAlarm() {
    ═════════════════════════════════════════════════════ */
 function initVoiceModeToggle() {
   const saved = localStorage.getItem('samir_voice_mode_active');
-  // افتراضياً: false = كتابة صامتة بدون قراءة صوتية (طلب المستخدم الصريح)
-  state.voiceModeActive = saved === 'true';
+  // افتراضياً: true = تفعيل الصوت مباشرة (إلا إذا أوقفه المستخدم يدوياً)
+  state.voiceModeActive = saved === null ? true : saved === 'true';
   updateVoiceModeUI();
 }
 
@@ -3481,6 +4429,133 @@ function toggleVoiceMode() {
   } else {
     showToast('✍️ تم تفعيل وضع الكتابة الصامتة — بدون قراءة صوتية');
     stopAudioPlayback();
+  }
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   13B. LIVE CALL MODE (وضع المكالمة الصوتية المستمرة)
+   ═════════════════════════════════════════════════════ */
+function initCallMode() {
+  if (DOM.btnCallMode) {
+    DOM.btnCallMode.addEventListener('click', () => {
+      if (state.callModeActive) endCallMode();
+      else startCallMode();
+    });
+  }
+  if (DOM.callEndBtn) DOM.callEndBtn.addEventListener('click', endCallMode);
+  if (DOM.callMuteBtn) DOM.callMuteBtn.addEventListener('click', toggleCallMute);
+  if (DOM.callInterruptBtn) DOM.callInterruptBtn.addEventListener('click', interruptCallSpeech);
+}
+
+async function startCallMode() {
+  if (state.callModeActive) return;
+  initAudioContext();
+  state.callModeActive = true;
+  state.callMuted = false;
+  state.callSeconds = 0;
+
+  // تفعيل الصوت أثناء المكالمة وإيقاف محرك WakeWord مؤقتاً لتفادي تضارب المايك
+  if (!state.voiceModeActive) {
+    state.voiceModeActive = true;
+    updateVoiceModeUI();
+    wsSend({ type: 'set_voice_mode', enabled: true });
+  }
+  if (window.WakeWordEngine) WakeWordEngine.pauseListening();
+
+  if (DOM.btnCallMode) DOM.btnCallMode.classList.add('active');
+  if (DOM.callOverlay) DOM.callOverlay.classList.remove('hidden');
+  if (DOM.callMuteBtn) {
+    DOM.callMuteBtn.classList.remove('muted-on');
+    DOM.callMuteBtn.querySelector('span').textContent = 'كتم';
+  }
+  if (DOM.callTimer) DOM.callTimer.textContent = '00:00';
+
+  if (state.callTimerInterval) clearInterval(state.callTimerInterval);
+  state.callTimerInterval = setInterval(() => {
+    state.callSeconds += 1;
+    const mins = String(Math.floor(state.callSeconds / 60)).padStart(2, '0');
+    const secs = String(state.callSeconds % 60).padStart(2, '0');
+    if (DOM.callTimer) DOM.callTimer.textContent = `${mins}:${secs}`;
+  }, 1000);
+
+  updateCallModeStatus('listening');
+  showToast('📞 بدأ وضع المكالمة مع سمير — تحدث مباشرة!');
+  await startRecording();
+}
+
+function endCallMode() {
+  if (!state.callModeActive) return;
+  state.callModeActive = false;
+  state.callMuted = false;
+
+  if (state.callTimerInterval) {
+    clearInterval(state.callTimerInterval);
+    state.callTimerInterval = null;
+  }
+
+  if (state.isRecording) stopRecording();
+  if (state.isPlayingAudio) {
+    stopAudioPlayback();
+    wsSend({ type: 'abort' });
+  }
+
+  if (DOM.btnCallMode) DOM.btnCallMode.classList.remove('active');
+  if (DOM.callOverlay) DOM.callOverlay.classList.add('hidden');
+  setOrbState('idle');
+  showToast('📞 تم إنهاء المكالمة');
+
+  setTimeout(() => {
+    if (window.WakeWordEngine && WakeWordEngine.enabled && !state.isRecording) {
+      WakeWordEngine.resumeListening();
+    }
+  }, 500);
+}
+
+function toggleCallMute() {
+  if (!state.callModeActive) return;
+  state.callMuted = !state.callMuted;
+  if (DOM.callMuteBtn) {
+    DOM.callMuteBtn.classList.toggle('muted-on', state.callMuted);
+    DOM.callMuteBtn.querySelector('span').textContent = state.callMuted ? 'إلغاء الكتم' : 'كتم';
+  }
+  if (state.callMuted) {
+    if (state.isRecording) stopRecording();
+    updateCallModeStatus('muted');
+  } else {
+    updateCallModeStatus('listening');
+    if (!state.isPlayingAudio && !state.isRecording) startRecording();
+  }
+}
+
+async function interruptCallSpeech() {
+  if (!state.callModeActive) return;
+  if (state.isPlayingAudio) {
+    stopAudioPlayback();
+    wsSend({ type: 'abort' });
+  }
+  if (!state.callMuted && !state.isRecording) {
+    updateCallModeStatus('listening');
+    await startRecording();
+  }
+}
+
+function updateCallModeStatus(orbState) {
+  if (!state.callModeActive || !DOM.callStatusText || !DOM.callPulseRing) return;
+  DOM.callPulseRing.classList.remove('listening', 'speaking', 'thinking', 'muted');
+  if (state.callMuted) {
+    DOM.callPulseRing.classList.add('muted');
+    DOM.callStatusText.textContent = 'الميكروفون مكتوم';
+    return;
+  }
+  if (orbState === 'speaking') {
+    DOM.callPulseRing.classList.add('speaking');
+    DOM.callStatusText.textContent = 'سمير يتحدث...';
+  } else if (orbState === 'thinking') {
+    DOM.callPulseRing.classList.add('thinking');
+    DOM.callStatusText.textContent = 'سمير يفكر...';
+  } else {
+    DOM.callPulseRing.classList.add('listening');
+    DOM.callStatusText.textContent = 'متصل — استمع إليك الآن...';
   }
 }
 

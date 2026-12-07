@@ -59,35 +59,18 @@ async def tool_deep_learn_topic(topic: str, focus: Optional[str] = None) -> Dict
     """
     logger.info(f"Deep learning topic initiated: {topic} (Focus: {focus})")
 
-    # 1. البحث عبر محرك الويب
+    # 1. البحث الذكي عبر Gemini + Groq + DuckDuckGo
     search_query = f"{topic} {focus}" if focus else f"{topic} شرح تفصيلي مفاهيم مميزات"
-    results_snippets = []
-
+    summary = ""
     try:
-        url = "https://html.duckduckgo.com/html/"
-        data = {"q": search_query, "b": ""}
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        }
-
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-            resp = await client.post(url, data=data, headers=headers)
-            if resp.status_code == 200:
-                from bs4 import BeautifulSoup
-                soup = BeautifulSoup(resp.text, "html.parser")
-                snippets = soup.find_all("a", class_="result__snippet")
-                for s in snippets[:6]:
-                    txt = s.get_text(strip=True)
-                    if txt:
-                        results_snippets.append(txt)
+        from app.tools.web_search_tool import tool_web_search
+        search_res = await tool_web_search(search_query, max_results=5)
+        if search_res.get("found") and search_res.get("summary"):
+            summary = search_res["summary"][:1500]
     except Exception as e:
         logger.warning(f"Web search during deep learning fallback: {e}")
 
-    # تجميع الملخص والمعلومات
-    if results_snippets:
-        combined_info = "\n".join([f"- {s}" for s in results_snippets])
-        summary = f"معلومات أساسية مستخلصة عن '{topic}':\n" + combined_info[:800]
-    else:
+    if not summary:
         summary = f"تم تسجيل موضوع '{topic}' في بنك المعرفة الدائم، وجاهز للتعمق فيه واستخدامه في المحادثات."
 
     key_points = [

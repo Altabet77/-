@@ -1,5 +1,7 @@
 import io
 import re
+import wave
+import base64
 import logging
 import httpx
 import edge_tts
@@ -8,427 +10,240 @@ from app.core.config import settings
 
 logger = logging.getLogger("samir.voice.tts")
 
-# ─── مكتبة أصوات سمير المتاحة: أصوات عربية فصيحة مجانية 100% بدون أي كريدت + أصوات ElevenLabs ───
+# ─── مكتبة أصوات سمير المتاحة: 16 صوت Fish Audio نقي (عربي + إنجليزي) مع أصوات عميقة بدون ضوضاء ───
 AVAILABLE_VOICES: Dict[str, Dict[str, Any]] = {
-    "ar-SA-HamedNeural": {
-        "id": "ar-SA-HamedNeural",
-        "name": "حامد — Hamed (فخم وفصيح - مجاني 100%)",
-        "language": "عربي فصيح",
+    "fish:10c5c2a37a284a81bb0cf3c53955d795": {
+        "id": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+        "name": "سلطان — بشري نقي وهادئ (الافتراضي 🎙️)",
+        "language": "عربي / English",
         "gender": "male",
-        "accent": "سعودي / فصيح عميق وواثق",
-        "flag": "🇸🇦",
-        "description": "صوت عربي رسمي فخم، طبيعي وواضح جداً — مجاني 100% بدون استهلاك أي كريدت إطلاقاً",
+        "accent": "صوت بشري نقي جداً بدون ضوضاء خلفية، متزن وطبيعي",
+        "flag": "🐟",
+        "description": "الصوت الرئيسي لسمير — هادئ وطبيعي وبثبات نبرة مريح",
         "is_default": True,
-        "is_free": True
+        "is_free": True,
+        "engine": "fish_audio"
     },
-    "ar-SA-ZariyahNeural": {
-        "id": "ar-SA-ZariyahNeural",
-        "name": "زارية — Zariyah (ناعمة وهادئة - مجانية 100%)",
-        "language": "عربي فصيح",
-        "gender": "female",
-        "accent": "عربي فصيح ناعم ومريح",
-        "flag": "🎙️",
-        "description": "صوت نسائي عربي فصيح وناعم للأذن — مجاني 100% بدون استهلاك أي كريدت",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-EG-ShakirNeural": {
-        "id": "ar-EG-ShakirNeural",
-        "name": "شاكر — Shakir (مصري ذكي - مجاني 100%)",
-        "language": "عربي مصري / فصيح",
-        "gender": "male",
-        "accent": "مصري دافئ وحيوي",
-        "flag": "🇪🇬",
-        "description": "صوت عربي دافئ وسريع التفاعل — مجاني 100% بدون استهلاك أي كريدت",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-EG-SalmaNeural": {
-        "id": "ar-EG-SalmaNeural",
-        "name": "سلمى — Salma (مصرية مشرقة - مجانية 100%)",
-        "language": "عربي مصري / فصيح",
-        "gender": "female",
-        "accent": "مصري مشرق وواضح",
-        "flag": "🇪🇬",
-        "description": "صوت نسائي مصري مشرق وعالي الوضوح — مجاني 100% بدون استهلاك أي كريدت",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-AE-HamdanNeural": {
-        "id": "ar-AE-HamdanNeural",
-        "name": "حمدان — Hamdan (إماراتي وقور - مجاني 100%)",
-        "language": "عربي فصيح / خليجي",
-        "gender": "male",
-        "accent": "إماراتي وقور وفخم",
-        "flag": "🇦🇪",
-        "description": "صوت رجالي إماراتي فخم ووقور كالمعلقين الرسميين — مجاني 100%",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-AE-FatimaNeural": {
-        "id": "ar-AE-FatimaNeural",
-        "name": "فاطمة — Fatima (إماراتية راقية - مجانية 100%)",
-        "language": "عربي فصيح / خليجي",
-        "gender": "female",
-        "accent": "إماراتي راقٍ وهادئ",
-        "flag": "🇦🇪",
-        "description": "صوت نسائي خليجي هادئ وراقٍ ومريح للأذن — مجاني 100%",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-LB-RamiNeural": {
-        "id": "ar-LB-RamiNeural",
-        "name": "رامي — Rami (لبناني شاب - مجاني 100%)",
-        "language": "عربي شامي / فصيح",
-        "gender": "male",
-        "accent": "لبناني شبابي وتقني",
-        "flag": "🇱🇧",
-        "description": "صوت شبابي عصري وسريع ومتقن — مجاني 100%",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-LB-LaylaNeural": {
-        "id": "ar-LB-LaylaNeural",
-        "name": "ليلى — Layla (لبنانية ناعمة - مجانية 100%)",
-        "language": "عربي شامي / فصيح",
-        "gender": "female",
-        "accent": "لبناني ناعم ومريح",
-        "flag": "🇱🇧",
-        "description": "صوت نسائي شامي ناعم ومريح للأذن في السرد والشرح — مجاني 100%",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-JO-TaimNeural": {
-        "id": "ar-JO-TaimNeural",
-        "name": "تيم — Taim (أردني واثق - مجاني 100%)",
-        "language": "عربي شامي / فصيح",
-        "gender": "male",
-        "accent": "أردني واثق ومتحمس",
-        "flag": "🇯🇴",
-        "description": "صوت رجالي نشيط وحماسي ومتحدث بارع — مجاني 100%",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-JO-SanaNeural": {
-        "id": "ar-JO-SanaNeural",
-        "name": "سناء — Sana (أردنية وقورة - مجانية 100%)",
-        "language": "عربي شامي / فصيح",
-        "gender": "female",
-        "accent": "أردني إخباري وقور",
-        "flag": "🇯🇴",
-        "description": "صوت نسائي إخباري وقور ومخارج حروف واضحة — مجاني 100%",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-MA-JamalNeural": {
-        "id": "ar-MA-JamalNeural",
-        "name": "جمال — Jamal (مغربي فصيح - مجاني 100%)",
-        "language": "عربي مغربي / فصيح",
-        "gender": "male",
-        "accent": "مغربي هادئ وفصيح",
-        "flag": "🇲🇦",
-        "description": "صوت رجالي مغربي هادئ ومتقن للنصوص الطويلة — مجاني 100%",
-        "is_default": False,
-        "is_free": True
-    },
-    "ar-IQ-BasselNeural": {
-        "id": "ar-IQ-BasselNeural",
-        "name": "باسل — Bassel (عراقي عميق - مجاني 100%)",
-        "language": "عربي عراقي / فصيح",
-        "gender": "male",
-        "accent": "عراقي عميق وفخم",
-        "flag": "🇮🇶",
-        "description": "صوت رجالي عميق ووثائقي ذو هيبة — مجاني 100%",
-        "is_default": False,
-        "is_free": True
-    },
-    "pNInz6obpgDQGcFmaJgB": {
-        "id": "pNInz6obpgDQGcFmaJgB",
-        "name": "Adam — آدم (ElevenLabs)",
+    "fish:fd176117735446968cca7911ee4da42b": {
+        "id": "fish:fd176117735446968cca7911ee4da42b",
+        "name": "راشد — عميق ستوديو نقي جداً",
         "language": "عربي / English",
         "gender": "male",
-        "accent": "أمريكي / عربي دافئ وواثق",
+        "accent": "صوت رجالي عميق (115Hz) بنقاء استوديو فائق (SNR 57.7dB) بدون أي ضوضاء",
         "flag": "🎙️",
-        "description": "صوت رجالي عميق ودافئ (يتطلب مفتاح ElevenLabs sk_ صالح ورصيد)",
+        "description": "بديل ماجد — عميق ونقي وثابت النبرة للحديث الجاد والشرح",
         "is_default": False,
-        "is_free": False
+        "is_free": True,
+        "engine": "fish_audio"
     },
-    "EXAVITQu4vr4xnSDxMaL": {
-        "id": "EXAVITQu4vr4xnSDxMaL",
-        "name": "Sarah — سارة (واثقة ومريحة)",
+    "fish:c533f6b72d144c79a4101e6aeafec105": {
+        "id": "fish:c533f6b72d144c79a4101e6aeafec105",
+        "name": "طارق — عميق جداً وواثق",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "صوت عميق جداً (99Hz) بنبرة متزنة ونقاء عالٍ",
+        "flag": "🎙️",
+        "description": "صوت رجالي عميق ورصين خالٍ من التشويش",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:b9a79210c4ac4ae79a1e261b08c24c53": {
+        "id": "fish:b9a79210c4ac4ae79a1e261b08c24c53",
+        "name": "عمران — عميق سردي ووقور",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "صوت عميق (95.8Hz) دافئ ومناسب للسرد والمحادثة الهادئة",
+        "flag": "🎙️",
+        "description": "عمق صوتي واضح بدون ضوضاء خلفية",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:f2abb5a820ea4680bd66302e2fcae4d4": {
+        "id": "fish:f2abb5a820ea4680bd66302e2fcae4d4",
+        "name": "وليد — جهوري عميق للغاية",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "أعمق صوت رجالي (87.7Hz) بنبرة جهورية فخمة",
+        "flag": "🎙️",
+        "description": "عمق صوتي قوي ومتزن",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:c5e29b662aa34473b289946d2c7345f6": {
+        "id": "fish:c5e29b662aa34473b289946d2c7345f6",
+        "name": "باسل — عميق وموزون",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "صوت عميق (97.6Hz) بإيقاع هادئ وموزون",
+        "flag": "🎙️",
+        "description": "مناسب للمكالمات الطويلة والشرح الهادئ",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:3e5728b4258441a691ebcdb3b28fa921": {
+        "id": "fish:3e5728b4258441a691ebcdb3b28fa921",
+        "name": "آدم — تعليمي واضح ودافئ",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "صوت رجالي واضح ونقي (SNR 57dB) بمخارج حروف متزنة",
+        "flag": "🐟",
+        "description": "ممتاز للشرح والمحادثة بنبرة دافئة وثابتة",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:4ae8035412204244b482d33a642a7c46": {
+        "id": "fish:4ae8035412204244b482d33a642a7c46",
+        "name": "كريم — رجالي سلس ونقي",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "صوت سلس بنقاء عالٍ جداً (SNR 50.2dB)",
+        "flag": "🐟",
+        "description": "واضح وعصري في العربية والإنجليزية",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:e82e453034a84376a14bb8438fafe9a3": {
+        "id": "fish:e82e453034a84376a14bb8438fafe9a3",
+        "name": "أحمد — تعليمي حيوي (أسلوب الدحيح)",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "صوت تعليمي حيوي ونقي (SNR 48.1dB) للشرح والتبسيط",
+        "flag": "🐟",
+        "description": "رائع للشرح المشوّق والأفكار العلمية",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:97fc56d653504dbdab60624563726bab": {
+        "id": "fish:97fc56d653504dbdab60624563726bab",
+        "name": "يوسف — شبابي طبيعي ومتزن",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "صوت شاب طبيعي وسلس بدون تقلبات حادة في النبرة",
+        "flag": "🐟",
+        "description": "صوت شبابي عفوي وهادئ للمحادثات اليومية",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:5d4de7399b2a467a9ef610f1902fee2d": {
+        "id": "fish:5d4de7399b2a467a9ef610f1902fee2d",
+        "name": "فيصل — ستوديو دافئ وودود",
+        "language": "عربي / English",
+        "gender": "male",
+        "accent": "صوت استوديو دافئ ونقي (SNR 45.7dB)",
+        "flag": "🐟",
+        "description": "محادثة ودودة بنقاء عالٍ",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
+    },
+    "fish:4ac8915eb1e04bb5a46d1e1889222f75": {
+        "id": "fish:4ac8915eb1e04bb5a46d1e1889222f75",
+        "name": "شام — ناعمة وعفوية (شامي / أبيض)",
         "language": "عربي / English",
         "gender": "female",
-        "accent": "طبيعي، ناضج ومريح",
-        "flag": "🎙️",
-        "description": "صوت نسائي ناضج، واثق ومريح للأذن، مخارج حروف واضحة جداً",
-        "is_default": False
+        "accent": "أنقى صوت نسائي (SNR 63.6dB) بلهجة شامية لطيفة",
+        "flag": "🌸",
+        "description": "نقية جداً وطبيعية في الحوار اليومي",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
     },
-    "nPczCjzI2devNBz1zQrb": {
-        "id": "nPczCjzI2devNBz1zQrb",
-        "name": "Brian — برايان (فخم وإخباري)",
-        "language": "عربي / English",
-        "gender": "male",
-        "accent": "فخم، وقور ووثائقي",
-        "flag": "🎙️",
-        "description": "صوت رجالي عميق وفخم كالمعلقين الوثائقيين ومذيعي الأخبار المحترفين",
-        "is_default": False
-    },
-    "hpp4J3VqNfWAUOO0d1Us": {
-        "id": "hpp4J3VqNfWAUOO0d1Us",
-        "name": "Bella — بيلا (ناعمة ومشرقة)",
+    "fish:17570988ac824a41906c75f1cb0c4fd8": {
+        "id": "fish:17570988ac824a41906c75f1cb0c4fd8",
+        "name": "سارة — هادئة وثابتة (خليجي / أبيض)",
         "language": "عربي / English",
         "gender": "female",
-        "accent": "رقيق، لطيف وودود",
-        "flag": "🎙️",
-        "description": "صوت نسائي ناعم ومشرق، نبرة عذبة ولطيفة جداً في الكلام والتفاعل",
-        "is_default": False
+        "accent": "صوت نسائي هادئ جداً وبأعلى ثبات في النبرة",
+        "flag": "🌸",
+        "description": "صوت متزن ولطيف بدون ارتفاع أو انخفاض مفاجئ",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
     },
-    "Xb7hH8MSUJpSbSDYk0k2": {
-        "id": "Xb7hH8MSUJpSbSDYk0k2",
-        "name": "Alice — أليس (بريطانية واضحة)",
-        "language": "عربي / English (UK)",
-        "gender": "female",
-        "accent": "بريطاني، واضح وجذاب",
-        "flag": "🇬🇧",
-        "description": "صوت نسائي بريطاني واضح ومثقف، ممتاز للشرح والتعليم",
-        "is_default": False
-    },
-    "JBFqnCBsd6RMkjVDRZzb": {
-        "id": "JBFqnCBsd6RMkjVDRZzb",
-        "name": "George — جورج (بريطاني دافئ)",
-        "language": "عربي / English (UK)",
-        "gender": "male",
-        "accent": "بريطاني كلاسيكي ودافئ",
-        "flag": "🇬🇧",
-        "description": "صوت رجالي بريطاني كلاسيكي دافئ ووقور، نبرة راقية ومميزة",
-        "is_default": False
-    },
-    "onwK4e9ZLuTAKqWW03F9": {
-        "id": "onwK4e9ZLuTAKqWW03F9",
-        "name": "Daniel — دانيال (بريطاني رسمي)",
-        "language": "عربي / English (UK)",
-        "gender": "male",
-        "accent": "بريطاني رسمي وقوي",
-        "flag": "🇬🇧",
-        "description": "صوت بريطاني وقور ورسمي، نبرة إخبارية حازمة ومتقنة",
-        "is_default": False
-    },
-    "pFZP5JQG7iQjIQuC4Bku": {
-        "id": "pFZP5JQG7iQjIQuC4Bku",
-        "name": "Lily — ليلي (مخملي هادئ)",
-        "language": "عربي / English (UK)",
-        "gender": "female",
-        "accent": "مخملي، هادئ ومريح",
-        "flag": "🇬🇧",
-        "description": "صوت نسائي بريطاني مخملي وهادئ، مثالي للقراءة والتفكير الهادئ",
-        "is_default": False
-    },
-    "TX3LPaxmHKxFdv7VOQHJ": {
-        "id": "TX3LPaxmHKxFdv7VOQHJ",
-        "name": "Liam — ليام (عصري وسريع)",
-        "language": "عربي / English",
-        "gender": "male",
-        "accent": "عصري، تقني وسريع",
-        "flag": "🎙️",
-        "description": "صوت شبابي عصري وسريع، تفاعل تقني وحيوي عالي",
-        "is_default": False
-    },
-    "IKne3meq5aSn9XLyUdCD": {
-        "id": "IKne3meq5aSn9XLyUdCD",
-        "name": "Charlie — تشارلي (كاريزمي وواضح)",
-        "language": "عربي / English (AU)",
-        "gender": "male",
-        "accent": "كاريزمي، عميق وواضح",
-        "flag": "🎙️",
-        "description": "صوت رجالي كاريزمي وواضح، ممتاز للنقاشات الذكية والمشاريع",
-        "is_default": False
-    },
-    "cgSgspJ2msm6clMCkdW9": {
-        "id": "cgSgspJ2msm6clMCkdW9",
-        "name": "Jessica — جيسيكا (مرحة وحيوية)",
+    "fish:8c476d81a36a40d68975b5cd6640f028": {
+        "id": "fish:8c476d81a36a40d68975b5cd6640f028",
+        "name": "عبير — دافئة وواضحة (خليجي / أبيض)",
         "language": "عربي / English",
         "gender": "female",
-        "accent": "مرح، مشرق ودافئ",
-        "flag": "🎙️",
-        "description": "صوت نسائي مرح ومشرق ومفعم بالحياة والتفاؤل",
-        "is_default": False
+        "accent": "صوت نسائي دافئ ونقي (SNR 44.6dB)",
+        "flag": "🌸",
+        "description": "مناسبة للحوار الودي والشرح الواضح",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
     },
-    "cjVigY5qzO86Huf0OWal": {
-        "id": "cjVigY5qzO86Huf0OWal",
-        "name": "Eric — إريك (سلس وواثق)",
-        "language": "عربي / English",
-        "gender": "male",
-        "accent": "سلس، جدير بالثقة",
-        "flag": "🎙️",
-        "description": "صوت رجالي سلس ومريح، يعطي إحساساً بالأمان والاحتراف",
-        "is_default": False
-    },
-    "iP95p4xoKVk53GoZ742B": {
-        "id": "iP95p4xoKVk53GoZ742B",
-        "name": "Chris — كريس (جذاب وعفوي)",
-        "language": "عربي / English",
-        "gender": "male",
-        "accent": "جذاب، عفوي وودود",
-        "flag": "🎙️",
-        "description": "صوت رجالي لطيف وجذاب كصديق يتحدث معك بعفوية",
-        "is_default": False
-    },
-    "bIHbv24MWmeRgasZH58o": {
-        "id": "bIHbv24MWmeRgasZH58o",
-        "name": "Will — ويل (هادئ ومتفائل)",
-        "language": "عربي / English",
-        "gender": "male",
-        "accent": "هادئ، متفائل ومريح",
-        "flag": "🎙️",
-        "description": "صوت رجالي متفائل ومريح للأعصاب",
-        "is_default": False
-    },
-    "XrExE9yKIg1WjnnlVkGX": {
-        "id": "XrExE9yKIg1WjnnlVkGX",
-        "name": "Matilda — ماتيلدا (ذكية ومحترفة)",
+    "fish:1d785d369dbf41589e421f4c72713629": {
+        "id": "fish:1d785d369dbf41589e421f4c72713629",
+        "name": "ليلى — دافئة ومريحة",
         "language": "عربي / English",
         "gender": "female",
-        "accent": "محترفة، متزنة وذكية",
-        "flag": "🎙️",
-        "description": "صوت نسائي ذكي واحترافي، ممتاز للبحث والعمل",
-        "is_default": False
+        "accent": "صوت نسائي ناعم ودافئ ونقي (SNR 50dB)",
+        "flag": "🌸",
+        "description": "نبرة دافئة ومريحة للمحادثة الودية",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
     },
-    "CwhRBWXzGAHq8TQ4Fs17": {
-        "id": "CwhRBWXzGAHq8TQ4Fs17",
-        "name": "Roger — روجر (كلاسيكي ورنان)",
-        "language": "عربي / English",
-        "gender": "male",
-        "accent": "كلاسيكي، هادئ ورنان",
-        "flag": "🎙️",
-        "description": "صوت رجالي متمكن وواثق بنبرة رنانة هادئة",
-        "is_default": False
-    },
-    "FGY2WhTYpPnrIDTdsKH5": {
-        "id": "FGY2WhTYpPnrIDTdsKH5",
-        "name": "Laura — لورا (حيوية ومعبرة)",
+    "fish:866bfff1e980487f8daddca208e920be": {
+        "id": "fish:866bfff1e980487f8daddca208e920be",
+        "name": "ميرا — ناعمة وشبابية",
         "language": "عربي / English",
         "gender": "female",
-        "accent": "حماسية، معبرة ومرحة",
-        "flag": "🎙️",
-        "description": "صوت نسائي حماسي ومعبر جداً في التفاعل",
-        "is_default": False
+        "accent": "صوت أنثوي ناعم وخفيف ونقي",
+        "flag": "🌸",
+        "description": "نبرة شبابية لطيفة وسلسة",
+        "is_default": False,
+        "is_free": True,
+        "engine": "fish_audio"
     },
-    "pqHfZKP75CvOlQylNhV4": {
-        "id": "pqHfZKP75CvOlQylNhV4",
-        "name": "Bill — بيل (حكيم ومتزن)",
-        "language": "عربي / English",
-        "gender": "male",
-        "accent": "حكيم، ناضج ومتزن",
-        "flag": "🎙️",
-        "description": "صوت رجالي حكيم وناضج كالمستشار الموثوق",
-        "is_default": False
-    }
 }
 
-DEFAULT_VOICE_ID = "ar-SA-HamedNeural"
+DEFAULT_VOICE_ID = "fish:10c5c2a37a284a81bb0cf3c53955d795"
 
 VOICE_ALIASES: Dict[str, str] = {
-    # الأصوات العربية الفصيحة المجانية 100% (بدون أي استهلاك للكريدت)
-    "حامد": "ar-SA-HamedNeural",
-    "hamed": "ar-SA-HamedNeural",
-    "زارية": "ar-SA-ZariyahNeural",
-    "زاريه": "ar-SA-ZariyahNeural",
-    "zariyah": "ar-SA-ZariyahNeural",
-    "شاكر": "ar-EG-ShakirNeural",
-    "shakir": "ar-EG-ShakirNeural",
-    "مجاني": "ar-SA-HamedNeural",
-    "فصيح": "ar-SA-HamedNeural",
-
-    # آدم / Adam (ElevenLabs)
-    "آدم": "pNInz6obpgDQGcFmaJgB",
-    "ادم": "pNInz6obpgDQGcFmaJgB",
-    "adam": "pNInz6obpgDQGcFmaJgB",
-    # سارة / Sarah
-    "سارة": "EXAVITQu4vr4xnSDxMaL",
-    "ساره": "EXAVITQu4vr4xnSDxMaL",
-    "sarah": "EXAVITQu4vr4xnSDxMaL",
-    # ريتشل / Rachel -> Sarah
-    "ريتشل": "EXAVITQu4vr4xnSDxMaL",
-    "راشيل": "EXAVITQu4vr4xnSDxMaL",
-    "rachel": "EXAVITQu4vr4xnSDxMaL",
-    # برايان / Brian
-    "برايان": "nPczCjzI2devNBz1zQrb",
-    "بريان": "nPczCjzI2devNBz1zQrb",
-    "brian": "nPczCjzI2devNBz1zQrb",
-    # بيلا / Bella
-    "بيلا": "hpp4J3VqNfWAUOO0d1Us",
-    "bella": "hpp4J3VqNfWAUOO0d1Us",
-    # أليس / Alice
-    "أليس": "Xb7hH8MSUJpSbSDYk0k2",
-    "اليس": "Xb7hH8MSUJpSbSDYk0k2",
-    "alice": "Xb7hH8MSUJpSbSDYk0k2",
-    # جورج / George
-    "جورج": "JBFqnCBsd6RMkjVDRZzb",
-    "george": "JBFqnCBsd6RMkjVDRZzb",
-    # دانيال / Daniel
-    "دانيال": "onwK4e9ZLuTAKqWW03F9",
-    "daniel": "onwK4e9ZLuTAKqWW03F9",
-    # ليلي / Lily
-    "ليلي": "pFZP5JQG7iQjIQuC4Bku",
-    "lily": "pFZP5JQG7iQjIQuC4Bku",
-    # ليام / Liam
-    "ليام": "TX3LPaxmHKxFdv7VOQHJ",
-    "liam": "TX3LPaxmHKxFdv7VOQHJ",
-    # تشارلي / Charlie
-    "تشارلي": "IKne3meq5aSn9XLyUdCD",
-    "charlie": "IKne3meq5aSn9XLyUdCD",
-    # جيسيكا / Jessica
-    "جيسيكا": "cgSgspJ2msm6clMCkdW9",
-    "jessica": "cgSgspJ2msm6clMCkdW9",
-    # إريك / Eric
-    "إريك": "cjVigY5qzO86Huf0OWal",
-    "اريك": "cjVigY5qzO86Huf0OWal",
-    "eric": "cjVigY5qzO86Huf0OWal",
-    # كريس / Chris
-    "كريس": "iP95p4xoKVk53GoZ742B",
-    "chris": "iP95p4xoKVk53GoZ742B",
-    # ويل / Will
-    "ويل": "bIHbv24MWmeRgasZH58o",
-    "will": "bIHbv24MWmeRgasZH58o",
-    # ماتيلدا / Matilda
-    "ماتيلدا": "XrExE9yKIg1WjnnlVkGX",
-    "matilda": "XrExE9yKIg1WjnnlVkGX",
-    # روجر / Roger
-    "روجر": "CwhRBWXzGAHq8TQ4Fs17",
-    "roger": "CwhRBWXzGAHq8TQ4Fs17",
-    # لورا / Laura
-    "لورا": "FGY2WhTYpPnrIDTdsKH5",
-    "laura": "FGY2WhTYpPnrIDTdsKH5",
-    # بيل / Bill
-    "بيل": "pqHfZKP75CvOlQylNhV4",
-    "bill": "pqHfZKP75CvOlQylNhV4",
-    # أوصاف عامة ولغات
-    "عربي": "ar-SA-HamedNeural",
-    "عربية": "ar-SA-ZariyahNeural",
-    "arabic": "ar-SA-HamedNeural",
-    "إنجليزي": "JBFqnCBsd6RMkjVDRZzb",
-    "انجليزي": "JBFqnCBsd6RMkjVDRZzb",
-    "english": "JBFqnCBsd6RMkjVDRZzb",
-    "رجل": "ar-SA-HamedNeural",
-    "رجالي": "ar-SA-HamedNeural",
-    "male": "ar-SA-HamedNeural",
-    "بنت": "ar-SA-ZariyahNeural",
-    "أنثى": "ar-SA-ZariyahNeural",
-    "انثى": "ar-SA-ZariyahNeural",
-    "نسائي": "ar-SA-ZariyahNeural",
-    "female": "ar-SA-ZariyahNeural",
-
-    # الأسماء الجديدة للأصوات المجانية
-    "سلمى": "ar-EG-SalmaNeural",
-    "حمدان": "ar-AE-HamdanNeural",
-    "فاطمة": "ar-AE-FatimaNeural",
-    "فاطمه": "ar-AE-FatimaNeural",
-    "رامي": "ar-LB-RamiNeural",
-    "ليلى": "ar-LB-LaylaNeural",
-    "تيم": "ar-JO-TaimNeural",
-    "سناء": "ar-JO-SanaNeural",
-    "جمال": "ar-MA-JamalNeural",
-    "باسل": "ar-IQ-BasselNeural",
+    "سلطان": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "شاب": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "ليبي": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "راشد": "fish:fd176117735446968cca7911ee4da42b",
+    "عميق": "fish:fd176117735446968cca7911ee4da42b",
+    "طارق": "fish:c533f6b72d144c79a4101e6aeafec105",
+    "عمران": "fish:b9a79210c4ac4ae79a1e261b08c24c53",
+    "وليد": "fish:f2abb5a820ea4680bd66302e2fcae4d4",
+    "باسل": "fish:c5e29b662aa34473b289946d2c7345f6",
+    "آدم": "fish:3e5728b4258441a691ebcdb3b28fa921",
+    "ادم": "fish:3e5728b4258441a691ebcdb3b28fa921",
+    "adam": "fish:3e5728b4258441a691ebcdb3b28fa921",
+    "كريم": "fish:4ae8035412204244b482d33a642a7c46",
+    "أحمد": "fish:e82e453034a84376a14bb8438fafe9a3",
+    "الدحيح": "fish:e82e453034a84376a14bb8438fafe9a3",
+    "يوسف": "fish:97fc56d653504dbdab60624563726bab",
+    "فيصل": "fish:5d4de7399b2a467a9ef610f1902fee2d",
+    "شام": "fish:4ac8915eb1e04bb5a46d1e1889222f75",
+    "شامي": "fish:4ac8915eb1e04bb5a46d1e1889222f75",
+    "سارة": "fish:17570988ac824a41906c75f1cb0c4fd8",
+    "ساره": "fish:17570988ac824a41906c75f1cb0c4fd8",
+    "عبير": "fish:8c476d81a36a40d68975b5cd6640f028",
+    "ليلى": "fish:1d785d369dbf41589e421f4c72713629",
+    "ميرا": "fish:866bfff1e980487f8daddca208e920be",
+    "fish": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "عربي": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "عربية": "fish:17570988ac824a41906c75f1cb0c4fd8",
+    "arabic": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "رجل": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "رجالي": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "male": "fish:10c5c2a37a284a81bb0cf3c53955d795",
+    "بنت": "fish:17570988ac824a41906c75f1cb0c4fd8",
+    "أنثى": "fish:17570988ac824a41906c75f1cb0c4fd8",
+    "نسائي": "fish:17570988ac824a41906c75f1cb0c4fd8",
+    "female": "fish:17570988ac824a41906c75f1cb0c4fd8",
 }
 
 # ─── خريطة التبديل الذكي: عند نفاد رصيد ElevenLabs، يتم تحويل كل صوت لصوت عصبي مجاني مميز مختلف تماماً ───
@@ -657,7 +472,7 @@ def diacritize_arabic_text(text: str) -> str:
     return diacritized
 
 
-def clean_text_for_speech(text: str) -> str:
+def clean_text_for_speech(text: str, apply_tashkeel: bool = False) -> str:
     """
     تنظيف النص بذكاء وتشكيله لغوياً لتحويله إلى كلام بشري طبيعي ودافئ:
     1. استبدال كتل الأكواد البرمجية الطويلة بعبارة بشرية لطيفة حتى لا ينطق الرموز.
@@ -682,8 +497,28 @@ def clean_text_for_speech(text: str) -> str:
     text = re.sub(r'^\s*[-*#]+\s*', '', text, flags=re.MULTILINE)
     text = re.sub(r'^\s*\d+\.\s*', '', text, flags=re.MULTILINE)
 
-    # 4. إزالة رموز التنسيق البرمجية
+    # 4. إزالة رموز التنسيق البرمجية والإيموجيات بالكامل حتى لا تُقرأ صوتياً
     text = re.sub(r'[\*\_#~\[\]\(\)\<\>\{\}\|\/\\]', ' ', text)
+    emoji_pattern = re.compile(
+        "["
+        "\U0001F1E6-\U0001F1FF"  # flags
+        "\U0001F300-\U0001F5FF"  # symbols & pictographs
+        "\U0001F600-\U0001F64F"  # emoticons
+        "\U0001F680-\U0001F6FF"  # transport & map symbols
+        "\U0001F700-\U0001F77F"
+        "\U0001F780-\U0001F7FF"
+        "\U0001F800-\U0001F8FF"
+        "\U0001F900-\U0001F9FF"  # supplemental symbols & pictographs
+        "\U0001FA00-\U0001FAFF"  # chess, extended pictographs
+        "\u2600-\u26FF"          # misc symbols
+        "\u2700-\u27BF"          # dingbats
+        "\u2300-\u23FF"          # misc technical
+        "\uFE0E\uFE0F\u200D"     # variation selectors & ZWJ
+        "\U0001F3FB-\U0001F3FF"  # skin tone modifiers
+        "]+",
+        flags=re.UNICODE,
+    )
+    text = emoji_pattern.sub(' ', text)
 
     # 5. تنظيف الترقيم المتتالي وجعل الفواصل مريحة للنطق
     text = re.sub(r'\.{2,}', '، ', text)
@@ -693,8 +528,9 @@ def clean_text_for_speech(text: str) -> str:
     # 6. تنظيف المسافات والأسطر الفارغة
     text = re.sub(r'\s+', ' ', text).strip()
 
-    # 7. تطبيق التشكيل اللغوي الصوتي لتحسين مخارج الحروف
-    text = diacritize_arabic_text(text)
+    # 7. تطبيق التشكيل الفصيح فقط للأصوات الفصيحة القديمة، وترك العامية الليبية طبيعية لـ Gemini
+    if apply_tashkeel:
+        text = diacritize_arabic_text(text)
 
     return text
 
@@ -714,14 +550,50 @@ class TTSService:
         self.pitch = pitch or getattr(settings, "TTS_PITCH", None) or "+0Hz"
         self.volume = volume or getattr(settings, "TTS_VOLUME", None) or "+0%"
         self.api_key = getattr(settings, "ELEVENLABS_API_KEY", "").strip()
+        self.fish_api_key = getattr(settings, "FISH_AUDIO_API_KEY", "").strip()
 
     def update_api_key(self, new_key: str):
-        """تحديث مفتاح ElevenLabs ديناميكياً أثناء تشغيل السيرفر"""
-        self.api_key = new_key.strip()
-        logger.info("ElevenLabs API key updated in TTSService.")
+        """تحديث مفتاح Fish Audio أو ElevenLabs ديناميكياً أثناء تشغيل السيرفر"""
+        clean_key = new_key.strip()
+        if clean_key.startswith("sk-fish-"):
+            self.fish_api_key = clean_key
+            settings.FISH_AUDIO_API_KEY = clean_key
+            logger.info("Fish Audio API key updated in TTSService.")
+        else:
+            self.api_key = clean_key
+            settings.ELEVENLABS_API_KEY = clean_key
+            logger.info("ElevenLabs API key updated in TTSService.")
 
     async def get_quota_status(self) -> Dict[str, Any]:
-        """فحص حالة الحصة والرصيد المتبقي لمفتاح ElevenLabs الحالي"""
+        """فحص حالة الحصة والرصيد لمحرك Fish Audio (أو ElevenLabs إن وُجد)"""
+        fish_key = (getattr(self, "fish_api_key", "") or getattr(settings, "FISH_AUDIO_API_KEY", "")).strip()
+        if fish_key:
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    r = await client.get(
+                        "https://api.fish.audio/wallet/self/api-credit",
+                        headers={"Authorization": f"Bearer {fish_key}"},
+                    )
+                    if r.status_code == 200:
+                        data = r.json()
+                        credit = data.get("credit", 0)
+                        return {
+                            "status": "ok",
+                            "provider": "fish_audio",
+                            "remaining_characters": credit,
+                            "remaining_formatted": f"{credit} رصيد Fish Audio",
+                            "message": f"✅ حساب Fish Audio نشط (الرصيد: {credit}).",
+                        }
+                    elif r.status_code == 403:
+                        return {
+                            "status": "scope_limited",
+                            "provider": "fish_audio",
+                            "remaining_characters": 0,
+                            "message": "⚠️ مفتاح Fish Audio مسجّل، لكنه يفتقر لصلاحية القراءة/التوليد (tts / billing:read) في لوحة Fish Audio. يعمل سمير بالبديل التلقائي (Gemini / Neural) حتى تفعيل الصلاحية.",
+                        }
+            except Exception as e:
+                logger.warning(f"Fish Audio quota check error: {e}")
+
         key = (self.api_key or getattr(settings, "ELEVENLABS_API_KEY", "")).strip()
         if not key:
             return {
@@ -861,6 +733,167 @@ class TTSService:
             result.append(item)
         return result
 
+    def _build_gemini_delivery_style(self, text: str) -> str:
+        """تحديد النبرة وسرعة الكلام والوقفات تلقائياً حسب سياق الجملة."""
+        t = (text or "").strip()
+        mood = "warm, friendly, casual, and spontaneous"
+        if "؟" in t or "?" in t:
+            mood = "curious, warm, and engaging with a natural rising inflection on the question"
+        elif "!" in t or any(w in t for w in ("هه", "والله", "يا سيدي", "ما شاء الله", "رائع", "ممتاز")):
+            mood = "upbeat, smiling, expressive, and genuinely enthusiastic"
+        elif len(t) > 120:
+            mood = "calm, clear, and conversational with natural breathing pauses between ideas"
+
+        pace = "natural conversational pace"
+        rate_str = str(getattr(self, "rate", "+0%") or "+0%")
+        if rate_str.startswith("-") or rate_str in ("0.75", "0.8"):
+            pace = "relaxed, slightly slower pace"
+        elif any(x in rate_str for x in ("+30", "+40", "+50", "+60", "+80", "+100", "2.0", "3.0")):
+            pace = "brisk, energetic pace"
+
+        return (
+            f"Audio Profile: A friendly, natural Libyan Arab speaker chatting warmly like a close friend on a voice call. "
+            f"Delivery: {mood}; {pace}; vary pitch naturally, emphasize key words, and pause briefly at commas and periods. "
+            f"Pronounce Libyan/Arabic dialect words naturally without stiff classical newsreader cadence. "
+            f"Read ONLY the exact transcript below verbatim without adding or answering anything:"
+        )
+
+    async def _generate_gemini_tts(self, clean_text: str, voice_name: str = "Orus") -> bytes:
+        """توليد صوت استوديو طبيعي مع تنغيم عاطفي عبر Gemini TTS وتحويل PCM إلى WAV"""
+        gemini_key = getattr(settings, "GEMINI_API_KEY", "").strip()
+        if not gemini_key or not clean_text:
+            return b""
+
+        try:
+            from app.voice.speech_preprocessor import speech_preprocessor
+
+            prep = speech_preprocessor.prepare(clean_text, rate_setting=self.rate)
+            style_notes = prep.style_instruction
+            speech_text = prep.speech_text
+            logger.debug(
+                f"SpeechPreprocessor: intent={prep.intent}, emphasis={prep.emphasis_words}"
+            )
+        except Exception as prep_err:
+            logger.warning(f"SpeechPreprocessor fallback: {prep_err}")
+            style_notes = self._build_gemini_delivery_style(clean_text)
+            speech_text = clean_text
+
+        tts_prompt = f"{style_notes}\n\n{speech_text}"
+        payload = {
+            "contents": [{"parts": [{"text": tts_prompt}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": voice_name}
+                    }
+                },
+            },
+        }
+
+        import time
+        cooldowns = getattr(self, "_gemini_model_cooldowns", None)
+        if cooldowns is None:
+            cooldowns = {}
+            self._gemini_model_cooldowns = cooldowns
+
+        now = time.time()
+        tts_models = [
+            "gemini-2.5-flash-preview-tts",
+            "gemini-3.1-flash-tts-preview",
+            "gemini-3.8-flash-tts",
+            "gemini-2.5-pro-preview-tts",
+        ]
+        for model_id in tts_models:
+            if cooldowns.get(model_id, 0) > now:
+                continue
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={gemini_key}"
+            try:
+                async with httpx.AsyncClient(timeout=25.0) as client:
+                    resp = await client.post(url, json=payload)
+                    if resp.status_code != 200:
+                        if resp.status_code == 429:
+                            cooldowns[model_id] = time.time() + 300
+                        logger.warning(f"Gemini TTS ({model_id}/{voice_name}) returned {resp.status_code}: {resp.text[:140]}")
+                        continue
+                    data = resp.json()
+                    b64_pcm = (
+                        data.get("candidates", [{}])[0]
+                        .get("content", {})
+                        .get("parts", [{}])[0]
+                        .get("inlineData", {})
+                        .get("data", "")
+                    )
+                    if not b64_pcm:
+                        continue
+                    pcm_bytes = base64.b64decode(b64_pcm)
+                    # حارس ضد هلوسة الموديلات الخفيفة (مدة غير منطقية لنص قصير)
+                    dur_sec = len(pcm_bytes) / (24000 * 2)
+                    max_expected = max(12.0, len(speech_text) * 0.28)
+                    if dur_sec > max_expected:
+                        logger.warning(
+                            f"Gemini TTS ({model_id}/{voice_name}) hallucinated long audio ({dur_sec:.1f}s > {max_expected:.1f}s); skipping."
+                        )
+                        continue
+                    buf = io.BytesIO()
+                    with wave.open(buf, "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(24000)
+                        wf.writeframes(pcm_bytes)
+                    wav_data = buf.getvalue()
+                    logger.info(f"Gemini TTS ({model_id}/{voice_name}) generated {len(wav_data)} WAV bytes.")
+                    return wav_data
+            except Exception as e:
+                logger.warning(f"Gemini TTS ({model_id}/{voice_name}) error: {e}")
+        return b""
+
+    async def _generate_fish_audio_tts(self, clean_text: str, reference_id: str) -> bytes:
+        """توليد صوت طبيعي عبر Fish Audio API (MP3) مع معالجة النصوص العربية الليبية."""
+        fish_key = (getattr(self, "fish_api_key", "") or getattr(settings, "FISH_AUDIO_API_KEY", "")).strip()
+        if not fish_key or not clean_text or not reference_id:
+            return b""
+
+        try:
+            from app.voice.speech_preprocessor import speech_preprocessor
+            speech_text = speech_preprocessor.prepare(clean_text, rate_setting=self.rate).speech_text
+        except Exception:
+            speech_text = clean_text
+
+        model_name = getattr(settings, "FISH_AUDIO_MODEL", "s2.1-pro-free") or "s2.1-pro-free"
+        url = "https://api.fish.audio/v1/tts"
+        payload = {
+            "text": speech_text,
+            "reference_id": reference_id,
+            "format": "mp3",
+            "normalize": True,
+            "temperature": 0.35,
+            "top_p": 0.5,
+            "repetition_penalty": 1.1,
+            "prosody": {"speed": 0.98, "volume": 0},
+        }
+        models_to_try = [model_name] if model_name == "s2.1-pro-free" else [model_name, "s2.1-pro-free"]
+        for m in models_to_try:
+            headers = {
+                "Authorization": f"Bearer {fish_key}",
+                "Content-Type": "application/json",
+                "model": m,
+            }
+            try:
+                async with httpx.AsyncClient(timeout=25.0) as client:
+                    resp = await client.post(url, headers=headers, json=payload)
+                    if resp.status_code == 200 and resp.content:
+                        logger.info(
+                            f"Fish Audio TTS ({m}/{reference_id[:8]}) generated {len(resp.content)} MP3 bytes."
+                        )
+                        return resp.content
+                    logger.warning(
+                        f"Fish Audio TTS ({m}/{reference_id[:8]}) returned {resp.status_code}: {resp.text[:160]}"
+                    )
+            except Exception as e:
+                logger.warning(f"Fish Audio TTS ({m}) error: {e}")
+        return b""
+
     async def generate_speech_bytes(
         self,
         text: str,
@@ -868,10 +901,10 @@ class TTSService:
         rate: Optional[str] = None
     ) -> bytes:
         """
-        توليد ملف صوتي كامل (MP3 bytes) باستخدام ElevenLabs باللغتين العربية والإنجليزية
-        مع fallback آمن في حال عدم توفر المفتاح
+        توليد ملف صوتي كامل عبر Fish Audio / Gemini Studio TTS / OpenAI / Edge-TTS
+        مع fallback آمن في حال عدم توفر المفتاح أو انتهاء الحصة
         """
-        clean_text = clean_text_for_speech(text)
+        clean_text = clean_text_for_speech(text, apply_tashkeel=False)
         if not clean_text:
             return b""
 
@@ -884,11 +917,68 @@ class TTSService:
             if selected_voice not in AVAILABLE_VOICES:
                 selected_voice = DEFAULT_VOICE_ID
 
-        # ── 1. الأصوات الفصيحة المجانية (0 كريدت - مجانية وسريعة 100%) ──
-        is_free_voice = selected_voice.startswith("ar-") or AVAILABLE_VOICES.get(selected_voice, {}).get("is_free", False)
+        if selected_voice.startswith("fish:"):
+            fish_ref_id = selected_voice.split(":", 1)[1].strip()
+            fish_bytes = await self._generate_fish_audio_tts(clean_text, fish_ref_id)
+            if fish_bytes:
+                return fish_bytes
+            # Fallback تلقائي إلى Gemini Orus ثم الصوت العصبي المجاني عند تعذر Fish Audio
+            if getattr(settings, "GEMINI_API_KEY", "").strip():
+                wav_bytes = await self._generate_gemini_tts(clean_text, "Orus")
+                if wav_bytes:
+                    return wav_bytes
+            gender = AVAILABLE_VOICES.get(selected_voice, {}).get("gender", "male")
+            selected_voice = "ar-SA-ZariyahNeural" if gender == "female" else "ar-LY-OmarNeural"
+
+        if selected_voice.startswith("gemini:"):
+            gemini_voice = selected_voice.split(":", 1)[1].strip() or "Orus"
+            wav_bytes = await self._generate_gemini_tts(clean_text, gemini_voice)
+            if wav_bytes:
+                return wav_bytes
+            gender = AVAILABLE_VOICES.get(selected_voice, {}).get("gender", "male")
+            selected_voice = "ar-SA-ZariyahNeural" if gender == "female" else "ar-LY-OmarNeural"
+
+        # ── 0. أصوات شات جي بي تي (OpenAI TTS: gpt-4o-mini-tts / tts-1) ──
+        if selected_voice.startswith("openai:"):
+            openai_voice = selected_voice.split(":", 1)[1].strip() or "ash"
+            openai_key = getattr(settings, "OPENAI_API_KEY", "").strip()
+            if openai_key:
+                base_url = (getattr(settings, "OPENAI_BASE_URL", "") or "https://api.openai.com/v1").rstrip("/")
+                tts_url = f"{base_url}/audio/speech"
+                headers = {
+                    "Authorization": f"Bearer {openai_key}",
+                    "Content-Type": "application/json",
+                }
+                for tts_model in ("gpt-4o-mini-tts", "tts-1"):
+                    try:
+                        payload: Dict[str, Any] = {
+                            "model": tts_model,
+                            "input": clean_text,
+                            "voice": openai_voice,
+                            "response_format": "mp3",
+                        }
+                        if tts_model == "gpt-4o-mini-tts":
+                            payload["instructions"] = (
+                                "Speak naturally, warmly, and clearly like ChatGPT Voice Mode, "
+                                "with fluent Arabic pronunciation and natural conversational pacing."
+                            )
+                        async with httpx.AsyncClient(timeout=25.0) as client:
+                            resp = await client.post(tts_url, headers=headers, json=payload)
+                            if resp.status_code == 200 and resp.content:
+                                logger.info(f"OpenAI ChatGPT TTS ({tts_model}/{openai_voice}) generated {len(resp.content)} bytes.")
+                                return resp.content
+                            logger.warning(f"OpenAI TTS ({tts_model}) returned {resp.status_code}: {resp.text[:120]}")
+                    except Exception as e:
+                        logger.warning(f"OpenAI TTS ({tts_model}) error: {e}")
+            # Fallback to free neural voice if OpenAI TTS unavailable
+            gender = AVAILABLE_VOICES.get(selected_voice, {}).get("gender", "male")
+            selected_voice = "ar-SA-ZariyahNeural" if gender == "female" else "ar-SA-HamedNeural"
+
+        # ── 1. الأصوات الفصيحة والعصبية المجانية (0 كريدت - مجانية وسريعة 100%) ──
+        is_free_voice = selected_voice.startswith("ar-") or ("Neural" in selected_voice) or AVAILABLE_VOICES.get(selected_voice, {}).get("is_free", False)
         if is_free_voice:
             try:
-                edge_voice = selected_voice if selected_voice.startswith("ar-") else "ar-SA-HamedNeural"
+                edge_voice = selected_voice if ("Neural" in selected_voice) else "ar-LY-OmarNeural"
                 communicate = edge_tts.Communicate(
                     text=clean_text,
                     voice=edge_voice,
@@ -971,13 +1061,57 @@ class TTSService:
         """
         دفق الصوت كـ Chunks للـ Realtime Streaming عبر ElevenLabs
         """
-        clean_text = clean_text_for_speech(text)
+        clean_text = clean_text_for_speech(text, apply_tashkeel=False)
         if not clean_text:
             return
 
         selected_voice = voice or self.voice
         if selected_voice not in AVAILABLE_VOICES:
             selected_voice = DEFAULT_VOICE_ID
+
+        if selected_voice.startswith("fish:"):
+            fish_ref_id = selected_voice.split(":", 1)[1].strip()
+            fish_bytes = await self._generate_fish_audio_tts(clean_text, fish_ref_id)
+            if fish_bytes:
+                yield fish_bytes
+                return
+            if getattr(settings, "GEMINI_API_KEY", "").strip():
+                wav_bytes = await self._generate_gemini_tts(clean_text, "Orus")
+                if wav_bytes:
+                    yield wav_bytes
+                    return
+            gender = AVAILABLE_VOICES.get(selected_voice, {}).get("gender", "male")
+            selected_voice = "ar-SA-ZariyahNeural" if gender == "female" else "ar-LY-OmarNeural"
+
+        # ── 0. دفق صوت شات جي بي تي (OpenAI TTS Streaming) ──
+        if selected_voice.startswith("openai:"):
+            openai_voice = selected_voice.split(":", 1)[1].strip() or "ash"
+            openai_key = getattr(settings, "OPENAI_API_KEY", "").strip()
+            if openai_key:
+                base_url = (getattr(settings, "OPENAI_BASE_URL", "") or "https://api.openai.com/v1").rstrip("/")
+                tts_url = f"{base_url}/audio/speech"
+                headers = {
+                    "Authorization": f"Bearer {openai_key}",
+                    "Content-Type": "application/json",
+                }
+                for tts_model in ("gpt-4o-mini-tts", "tts-1"):
+                    try:
+                        payload: Dict[str, Any] = {
+                            "model": tts_model,
+                            "input": clean_text,
+                            "voice": openai_voice,
+                            "response_format": "mp3",
+                        }
+                        async with httpx.AsyncClient(timeout=25.0) as client:
+                            async with client.stream("POST", tts_url, headers=headers, json=payload) as resp:
+                                if resp.status_code == 200:
+                                    async for chunk in resp.aiter_bytes():
+                                        if chunk:
+                                            yield chunk
+                                    return
+                                logger.warning(f"OpenAI TTS stream ({tts_model}) returned {resp.status_code}")
+                    except Exception as e:
+                        logger.warning(f"OpenAI TTS stream ({tts_model}) error: {e}")
 
         api_key = getattr(self, "api_key", None) or getattr(settings, "ELEVENLABS_API_KEY", "").strip()
         model_id = getattr(settings, "ELEVENLABS_MODEL_ID", "eleven_multilingual_v2")

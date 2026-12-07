@@ -60,7 +60,7 @@ class GroqProvider(AIProvider):
             # Fast fallback if 429 rate limit or model error
             if "429" in err_str or "model_not_found" in err_str or "404" in err_str:
                 # Try fallback model without heavy tools if needed
-                fallback_model = "openai/gpt-oss-20b"
+                fallback_model = "qwen/qwen3.8-27b"
                 logger.info(f"Retrying quickly with fallback {fallback_model} (no sleep)...")
                 kwargs["model"] = fallback_model
                 kwargs["max_tokens"] = 800

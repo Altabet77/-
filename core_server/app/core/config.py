@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     # AI Provider
     DEFAULT_AI_PROVIDER: str = "gemini"
     GROQ_API_KEY: str = ""
-    GROQ_CHAT_MODEL: str = "qwen/qwen3.8-27b"
+    GROQ_CHAT_MODEL: str = "openai/gpt-oss-120b"
     GROQ_STT_MODEL: str = "whisper-large-v3"
 
     GEMINI_API_KEY: str = ""
@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # Anthropic / Claude
     ANTHROPIC_API_KEY: str = ""
     CLAUDE_API_KEY: str = ""
-    CLAUDE_MODEL: str = "claude-3-5-sonnet-20241022"
+    CLAUDE_MODEL: str = "claude-sonnet-4-5"
 
     # OpenAI
     OPENAI_API_KEY: str = ""
@@ -41,16 +41,21 @@ class Settings(BaseSettings):
     DUCKAI_MODEL: str = "gpt-4o-mini"
     DUCKAI_ENABLED: bool = True
 
-    # ElevenLabs Voice Settings
+    # Fish Audio & ElevenLabs Voice Settings
+    FISH_AUDIO_API_KEY: str = ""
+    FISH_AUDIO_MODEL: str = "s2.1-pro-free"
     ELEVENLABS_API_KEY: str = ""
     ELEVENLABS_MODEL_ID: str = "eleven_multilingual_v2"
-    DEFAULT_TTS_VOICE: str = "pNInz6obpgDQGcFmaJgB"  # Adam (ElevenLabs)
+    DEFAULT_TTS_VOICE: str = "fish:10c5c2a37a284a81bb0cf3c53955d795"  # Fish Audio Studio-Clean Arabic
     TTS_RATE: str = "+0%"
     TTS_PITCH: str = "+0Hz"
     TTS_VOLUME: str = "+0%"
 
     # Storage
     DB_PATH: str = str(BASE_DIR / "data" / "samir.db")
+
+    # Cloudflare Tunnel for Remote Mobile Access
+    ENABLE_TUNNEL: bool = True
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),

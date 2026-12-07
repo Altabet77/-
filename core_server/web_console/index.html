@@ -3,18 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>سمير — J.A.R.V.I.S</title>
+  <title>سمير — J.A.R.V.I.S AI</title>
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#020712" />
+  <meta name="theme-color" content="#050b16" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&family=Tajawal:wght@300;400;500;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=4.5" />
-  <link rel="stylesheet" href="/style.css?v=4.5" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css?v=7.0_1794767415" />
+  <link rel="stylesheet" href="/static/jarvis_modern.css?v=8.1_mobile" />
+  <link rel="stylesheet" href="/static/samir_layout.css?v=2.0_vision" />
+  <link rel="stylesheet" href="/static/custom_theme.css" id="samir-custom-theme-link" />
+
+
+
+
+
+<style id="jarvis-modern-core">
+/* Modern ChatGPT-style Core Integration */
+html, body {
+  background-color: #17181c !important;
+  font-family: 'Cairo', system-ui, -apple-system, sans-serif !important;
+}
+</style>
 </head>
 <body class="jarvis-body">
   <!-- Subtle Ambient & Scanline Background Grid -->
@@ -24,11 +38,16 @@
 
   <!-- Top Command HUD Bar (Titlebar & Controls) -->
   <header class="hud-topbar" id="hud-titlebar">
-    <div class="topbar-right titlebar-drag">
+    <div class="topbar-right">
+      <!-- ChatGPT-style Mobile Hamburger Menu (سجل المحادثات) -->
+      <button class="topbar-btn mobile-drawer-btn" id="btn-mobile-drawer" title="سجل المحادثات والجلسات (☰)">
+        <span style="font-size:18px;line-height:1;">☰</span>
+      </button>
+
       <div class="brand-pill">
         <span class="hud-status-led" id="hud-status-led"></span>
-        <span class="brand-title">S.A.M.I.R</span>
-        <span class="brand-tag">J.A.R.V.I.S</span>
+        <span class="brand-title">سمير</span>
+        <span class="brand-tag">AI</span>
       </div>
       <!-- Quick Status Badge -->
       <div class="quick-status-badge" id="quick-status-badge" title="حالة النظام">
@@ -40,7 +59,7 @@
     <div class="topbar-center">
       <div class="active-engine-badge" id="active-engine-badge" title="محرك الذكاء الاصطناعي النشط">
         <span class="engine-icon">⚡</span>
-        <span class="engine-name" id="top-engine-name">Gemini 3.5 Flash Lite</span>
+        <span class="engine-name" id="top-engine-name">Gemini 2.5 Flash</span>
       </div>
       <div class="topbar-clock-pill" id="topbar-live-clock" title="الوقت والتاريخ الحي">
         <span class="topbar-clock-icon">⏰</span>
@@ -75,6 +94,14 @@
         <span class="btn-label">سمير 👂</span>
       </button>
 
+      <!-- Live Call Mode Button (وضع المكالمة المستمرة) -->
+      <button class="topbar-btn call-mode-btn" id="btn-call-mode" title="وضع المكالمة الصوتية المستمرة مع سمير">
+        <span class="btn-icon">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        </span>
+        <span class="btn-label">وضع المكالمة</span>
+      </button>
+
       <!-- Mobile Phone Connect & Share Button -->
       <button class="topbar-btn mobile-connect-btn" id="btn-mobile-connect" title="مشاركة رابط سمير لأي شخص أو تشغيله على الهاتف الذكي (جلسة خاصة لكل مستخدم)">
         <span class="btn-icon">🌐</span>
@@ -85,6 +112,15 @@
       <button class="topbar-btn voice-select-btn" id="btn-quick-voice" title="تغيير صوت سمير فوراً">
         <span class="btn-icon">🎙️</span>
         <span class="btn-label" id="quick-voice-label">الصوت</span>
+      </button>
+
+      <!-- Mobile Quick Action Buttons (ChatGPT style) -->
+      <button class="topbar-btn mobile-new-btn" id="btn-mobile-new-chat" title="محادثة جديدة (+)">
+        <span style="font-size:18px;line-height:1;font-weight:bold;">+</span>
+      </button>
+
+      <button class="topbar-btn mobile-settings-btn" id="btn-mobile-settings" title="الإعدادات ومفاتيح الذكاء (⚙️)">
+        <span style="font-size:16px;line-height:1;">⚙️</span>
       </button>
 
       <!-- Mobile Quick Menu Button (يجمع الأوامر في شريط علوي أنيق للجوال) -->
@@ -141,6 +177,10 @@
         <span class="cmd-icon">👂</span>
         <span class="cmd-text">أمر "سمير"</span>
       </button>
+      <button class="mobile-cmd-card" id="mcmd-call-mode">
+        <span class="cmd-icon">📞</span>
+        <span class="cmd-text">وضع المكالمة</span>
+      </button>
       <button class="mobile-cmd-card" id="mcmd-history">
         <span class="cmd-icon">📜</span>
         <span class="cmd-text">سجل المحادثات</span>
@@ -164,6 +204,14 @@
       <button class="mobile-cmd-card" id="mcmd-screenshot">
         <span class="cmd-icon">📸</span>
         <span class="cmd-text">لقطة الشاشة</span>
+      </button>
+      <button class="mobile-cmd-card" id="mcmd-screen">
+        <span class="cmd-icon">🖥️</span>
+        <span class="cmd-text">مشاركة الشاشة</span>
+      </button>
+      <button class="mobile-cmd-card" id="mcmd-camera">
+        <span class="cmd-icon">📷</span>
+        <span class="cmd-text">بث الكاميرا</span>
       </button>
       <button class="mobile-cmd-card" id="mcmd-custom-rules">
         <span class="cmd-icon">📝</span>
@@ -319,7 +367,7 @@
         </div>
 
         <!-- Node 2: Top Right (الذكاء الاصطناعي) -->
-        <div class="hud-subnode node-pos-top-right" data-action="ai-engines" title="محركات الذكاء الاصطناعي (Gemini / Claude / Groq)">
+        <div class="hud-subnode node-pos-top-right" data-action="ai-engines" title="محركات الذكاء الاصطناعي (Gemini 2.5 / Claude 4.5 / Groq)">
           <div class="node-hex">
             <span class="node-icon">🧠</span>
           </div>
@@ -405,6 +453,7 @@
         </div>
 
         <div class="orb-container" id="jarvis-orb" role="button" tabindex="0" title="اضغط للتحدث أو مقاطعة الصوت">
+          <canvas id="jarvis-3d-canvas" class="jarvis-3d-canvas"></canvas>
           
           <!-- Rotating Holographic Outer Rings -->
           <div class="orb-ring ring-outer-1"></div>
@@ -432,10 +481,9 @@
         </div>
 
         <!-- State Holographic Readout below the Orb -->
-        <div class="orb-state-readout" id="orb-state-text">سمير // النواة المركزية جاهزة</div>
-        <div class="orb-hint" id="orb-hint">اضغط على النواة المركزية أو تحدث عبر الميكروفون بالأسفل</div>
+        <div class="orb-state-readout" id="orb-state-text">سمير // جاهز للاستماع 🟢</div>
+        <div class="orb-hint" id="orb-hint">تحدث بحرية عبر الميكروفون أو اكتب بالأسفل</div>
       </div>
-
     </div>
 
     <!-- Right HUD Side Panel (فحص النظام الرقمي وتحليل الإشارة) -->
@@ -529,8 +577,30 @@
     <section class="dialogue-dock" id="dialogue-dock">
       <!-- Floating Navigation & Clean Controls -->
       <div class="dialogue-dock-controls" id="dialogue-dock-controls">
-        <button class="dialogue-mini-action" id="btn-clear-dialogue" title="مسح شاشة الحوار الحالية">🧹 مسح الحوار</button>
-        <button class="dialogue-mini-action scroll-bottom-btn hidden" id="btn-scroll-bottom" title="النزول لآخر رسالة">⬇️ آخر رسالة</button>
+        <!-- Tiny circular spinner for normal chat (دائرة تحميل صغيرة للدردشة العادية) -->
+        <div class="samir-mini-spinner-wrap hidden" id="samir-mini-spinner">
+          <span class="samir-mini-ring"></span>
+          <span>جاري الرد...</span>
+        </div>
+        <button class="dialogue-mini-action" id="btn-clear-dialogue" title="مسح شاشة الحوار الحالية">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          <span>مسح الشاشة</span>
+        </button>
+        <button class="dialogue-mini-action scroll-bottom-btn hidden" id="btn-scroll-bottom" title="النزول لآخر رسالة">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+          <span>آخر رسالة</span>
+        </button>
+      </div>
+
+      <!-- Live Percentage Progress Indicator (مقياس نسبة الإنجاز % المتبقية) -->
+      <div class="samir-progress-bar-wrap hidden" id="samir-progress-wrap">
+        <div class="samir-progress-meta">
+          <span class="samir-progress-label" id="samir-progress-label">جاري التنفيذ...</span>
+          <span class="samir-progress-pct" id="samir-progress-pct">0% (متبقي 100%)</span>
+        </div>
+        <div class="samir-progress-track">
+          <div class="samir-progress-fill" id="samir-progress-fill" style="width: 0%;"></div>
+        </div>
       </div>
 
       <div class="dialogue-scroll-area" id="dialogue-scroll-area">
@@ -550,7 +620,7 @@
             <div class="assistant-tag-group">
               <span class="assistant-avatar">🤖</span>
               <span class="bubble-author">سمير</span>
-              <span class="assistant-model-pill" id="assistant-tag-model">Gemini 3.5</span>
+              <span class="assistant-model-pill" id="assistant-tag-model">Gemini 2.5</span>
             </div>
             <div class="bubble-actions">
               <span class="bubble-time" id="assistant-bubble-time">الآن</span>
@@ -560,6 +630,9 @@
           <div class="bubble-content" id="assistant-speech-text">...</div>
           <div class="bubble-tools" id="assistant-card-tools"></div>
         </div>
+
+        <!-- Clean ChatGPT-style Mobile Welcome Hero (ظاهر تلقائياً في الشات عند بدء محادثة جديدة) -->
+        <div class="chat-welcome-hero hidden" id="chat-welcome-hero"></div>
 
       </div>
     </section>
@@ -571,65 +644,82 @@
     <!-- Attachments Preview Chips -->
     <div class="bar-attachments-preview hidden" id="hud-attachments-preview"></div>
 
+    <!-- Listening Indicator Pill (يظهر فوراً عند نداء سمير) -->
+    <div class="samir-listening-banner hidden" id="samir-listening-banner">
+      <span class="listening-pulse-dot"></span>
+      <span class="listening-banner-text">🎙️ سمير يسمعك الآن... تكلم وسيرسل تلقائياً بعد 1.5 ثانية صمت</span>
+    </div>
+
+    <!-- AI Provider Selector Pill (كبسولة اختيار الموديل طافية بأناقة فوق شريط الإدخال دون مضايقة مربع الكتابة) -->
+    <div class="bar-provider-wrapper" id="bar-provider-wrapper">
+      <select id="hud-provider-select" class="bar-provider-select" title="اختر محرك الذكاء الاصطناعي">
+        <option value="auto">🧠 تلقائي (الأذكى)</option>
+        <option value="duckai">🦆 DuckAI (مجاني 100%)</option>
+        <option value="qwen">🌐 Qwen (علي بابا / عربي ممتاز)</option>
+        <option value="gemini">💎 Gemini 3.5 Flash</option>
+        <option value="groq">⚡ Groq (GPT-OSS 120B)</option>
+        <option value="claude">🎭 Claude Sonnet 4.5</option>
+        <option value="openai">🤖 OpenAI GPT-4o</option>
+      </select>
+    </div>
+
     <div class="bar-container">
       
-      <!-- Mic Trigger Button -->
-      <button class="bar-mic-btn" id="hud-mic-btn" title="تحدث مع سمير بالصوت">
-        <span class="mic-icon">🎙️</span>
-        <span class="mic-waves"></span>
-      </button>
-
-      <!-- Custom Rules Quick Button (ظاهر دائماً في شريط الأدوات) -->
-      <button class="bar-custom-rules-btn" id="btn-custom-rules-bar" title="أوامري وبرومبتاتي المحفوظة لسمير" onclick="openCustomRulesModal()" style="flex-shrink:0;background:rgba(0,229,255,0.1);border:1px solid rgba(0,229,255,0.3);border-radius:10px;padding:6px 10px;color:var(--cyan);font-size:13px;cursor:pointer;display:flex;align-items:center;gap:5px;white-space:nowrap;">
-        <span>📝</span>
-        <span style="font-size:11.5px;font-weight:600;">أوامري</span>
-      </button>
-
-      <!-- Screen Vision Trigger (انظر لشاشتي وترجم) -->
-      <button class="bar-screen-btn" id="hud-screen-btn" title="مشاركة الشاشة مع سمير (مراقبة ما تفعله مباشرة)">
-        <span class="screen-icon">🖥️</span>
-      </button>
-
-      <!-- Live Camera Vision Trigger (افتح الكاميرا وراقب بالبث المباشر) -->
-      <button class="bar-camera-btn" id="hud-camera-btn" title="بث مباشر من الكاميرا لسمير (مراقبة ورؤية ما تراه)">
-        <span class="camera-icon">📷</span>
-      </button>
-
-      <!-- File / Media Attach Button -->
-      <label class="bar-attach-btn" id="hud-attach-btn" title="إرفاق صور، أصوات، فيديو أو ملفات (أو الصق من الحافظة Ctrl+V)">
+            <!-- File / Media Attach Button -->
+      <label class="bar-attach-btn" id="hud-attach-btn" title="إرفاق صور، أصوات، فيديو أو ملفات">
         <input type="file" id="hud-file-input" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.docx,.csv" style="display:none;" />
-        <span class="attach-icon">📎</span>
+        <span class="attach-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+        </span>
       </label>
 
-      <!-- Main Text Input Field (بار الأسئلة المريح) -->
+      <!-- Main Text Input Field -->
       <div class="bar-input-box">
         <input 
           type="text" 
           id="hud-text-input" 
           class="bar-input-field" 
-          placeholder="اسأل سمير، أرسل رابط انستا، اطلب ترجمة الشاشة، أو الصق صورة..." 
+          placeholder="اسأل سمير أي شيء، اطلب كود، ترجمة، أو الصق صورة..." 
           autocomplete="off" 
           spellcheck="false" 
           dir="rtl"
         />
       </div>
 
-      <!-- AI Provider Selector Pill -->
-      <div class="bar-provider-wrapper">
-        <select id="hud-provider-select" class="bar-provider-select" title="اختر محرك الذكاء الاصطناعي">
-          <option value="auto">🧠 تلقائي (الأذكى)</option>
-          <option value="duckai">🦆 DuckAI (مجاني 100% بدون مفتاح)</option>
-          <option value="qwen">🌐 Qwen (علي بابا / عربي ممتاز)</option>
-          <option value="gemini">💎 Gemini 3.5 Flash</option>
-          <option value="groq">⚡ Groq (Llama 3 فائق السرعة)</option>
-          <option value="claude">🎭 Claude 3.5</option>
-          <option value="openai">🤖 OpenAI GPT-4o</option>
-        </select>
-      </div>
+      <!-- Mic Trigger Button -->
+      <button class="bar-mic-btn" id="hud-mic-btn" title="تحدث مع سمير بالصوت">
+        <span class="mic-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        </span>
+        <span class="mic-waves"></span>
+      </button>
+
+      <!-- Custom Rules Quick Button (Desktop only) -->
+      <button class="bar-custom-rules-btn" id="btn-custom-rules-bar" title="أوامري وبرومبتاتي المحفوظة لسمير" onclick="openCustomRulesModal()">
+        <span class="custom-rules-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </span>
+      </button>
+
+      <!-- Screen Vision Trigger (Desktop only) -->
+      <button class="bar-screen-btn" id="hud-screen-btn" title="مشاركة الشاشة مع سمير">
+        <span class="screen-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+        </span>
+      </button>
+
+      <!-- Live Camera Vision Trigger (Desktop only) -->
+      <button class="bar-camera-btn" id="hud-camera-btn" title="بث مباشر من الكاميرا لسمير">
+        <span class="camera-icon">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+        </span>
+      </button>
 
       <!-- Send Button -->
       <button class="bar-send-btn" id="hud-send-btn" title="إرسال (Enter)">
-        <span class="send-arrow">➤</span>
+        <span class="send-arrow">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" x2="12" y1="19" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+        </span>
       </button>
 
     </div>
@@ -686,7 +776,7 @@
         <div class="modal-section-card">
           <div class="section-title">
             <span class="sec-icon">🎙️</span>
-            <span>الصوت والنطق (ElevenLabs)</span>
+            <span>الصوت والنطق (Fish Audio Human Voices)</span>
           </div>
           <div class="section-desc">اختر صوت الشخصية ونبرة الحوار المفضلة لديك:</div>
           
@@ -733,9 +823,9 @@
               <option value="auto">تلقائي الذكي (Auto-Routing)</option>
               <option value="duckai">DuckAI (مجاني 100% بدون مفتاح API)</option>
               <option value="qwen">Qwen (علي بابا / عربي ممتاز ورياضيات)</option>
-              <option value="gemini">Gemini 3.5 Flash Lite (فائق السرعة والرؤية)</option>
-              <option value="groq">Groq Llama 3 (أعلى سرعة استجابة)</option>
-              <option value="claude">Anthropic Claude (كتابة وأكواد برمجية عميقة)</option>
+              <option value="gemini">Gemini 2.5 Flash (فائق السرعة والرؤية)</option>
+              <option value="groq">Groq Llama 3.3 70B (أعلى سرعة استجابة)</option>
+              <option value="claude">Anthropic Claude Sonnet 4.5 (كتابة وأكواد برمجية عميقة)</option>
               <option value="openai">OpenAI GPT-4o (شامل)</option>
             </select>
           </div>
@@ -750,6 +840,14 @@
           <div class="form-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
             <label for="setting-groq-key" style="font-size:12.5px;color:#00e5ff;">🔑 مفتاح Groq (مجاني وفائق السرعة - يدعم Qwen و Llama):</label>
             <input type="password" id="setting-groq-key" placeholder="ألصق مفتاح Groq هنا (gsk_...)" class="hud-input" style="width:100%;box-sizing:border-box;" />
+          </div>
+          <div class="form-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+            <label for="setting-claude-key" style="font-size:12.5px;color:#c084fc;">🔑 مفتاح Anthropic Claude Sonnet 4.5 (كتابة وأكواد برمجية عميقة):</label>
+            <input type="password" id="setting-claude-key" placeholder="ألصق مفتاح Claude هنا (sk-ant-...)" class="hud-input" style="width:100%;box-sizing:border-box;" />
+          </div>
+          <div class="form-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+            <label for="setting-openai-key" style="font-size:12.5px;color:#4ade80;">🔑 مفتاح OpenAI GPT-4o (شامل ومتعدد الاستخدامات):</label>
+            <input type="password" id="setting-openai-key" placeholder="ألصق مفتاح OpenAI هنا (sk-...)" class="hud-input" style="width:100%;box-sizing:border-box;" />
           </div>
           <div class="form-row">
             <label>حفظ سياق الذاكرة الدائمة:</label>
@@ -1156,8 +1254,42 @@
     </div>
   </div>
 
+
+
+  <!-- Call Mode Floating Overlay (وضع المكالمة الصوتية المستمرة) -->
+  <div class="samir-call-overlay hidden" id="samir-call-overlay">
+    <div class="call-card">
+      <div class="call-pulse-ring" id="call-pulse-ring">
+        <div class="call-avatar-core">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        </div>
+      </div>
+      <div class="call-info">
+        <div class="call-title">مكالمة صوتية مع سمير</div>
+        <div class="call-status-text" id="call-status-text">متصل — استمع إليك الآن...</div>
+        <div class="call-timer" id="call-timer">00:00</div>
+      </div>
+      <div class="call-controls">
+        <button class="call-ctrl-btn" id="call-mute-btn" title="كتم / إلغاء كتم الميكروفون">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          <span>كتم</span>
+        </button>
+        <button class="call-ctrl-btn" id="call-interrupt-btn" title="مقاطعة سمير والتحدث فوراً">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <span>مقاطعة</span>
+        </button>
+        <button class="call-ctrl-btn hangup" id="call-end-btn" title="إنهاء المكالمة">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>
+          <span>إنهاء</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Scripts -->
-  <script src="/static/app.js?v=4.5"></script>
+  <script src="/static/three.min.js"></script>
+  <script src="/static/jarvis_3d.js?v=1.0"></script>
+  <script src="/static/app.js?v=6.9"></script>
 
 </body>
 </html>

@@ -143,21 +143,30 @@ body.drag-active::after {
   justify-content: space-between;
   padding: 0 16px;
   z-index: 150;
-  -webkit-app-region: drag; /* Electron draggable */
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}
+
+body.electron-app .hud-topbar {
+  -webkit-app-region: drag; /* Draggable only in Electron desktop app */
 }
 
 .topbar-right, .topbar-center, .topbar-left {
   display: flex;
   align-items: center;
   gap: 12px;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
 }
 
-.topbar-right {
+body.electron-app .topbar-right {
   -webkit-app-region: drag;
 }
 
-.topbar-left {
-  -webkit-app-region: no-drag;
+.topbar-btn, .topbar-btn * {
+  -webkit-app-region: no-drag !important;
+  pointer-events: auto !important;
+  cursor: pointer !important;
 }
 
 /* Brand Pill */
@@ -1107,7 +1116,7 @@ body.drag-active::after {
   bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(92vw, 820px);
+  width: min(94vw, 860px);
   max-height: calc(100vh - 150px);
   z-index: 45;
   pointer-events: auto;
@@ -1180,69 +1189,131 @@ body.drag-active::after {
   background: rgba(0, 229, 255, 0.6);
 }
 
+/* ═══════════════ REDESIGNED DIALOGUE BUBBLES v5.0 ═══════════════ */
 .dialogue-bubble {
-  background: rgba(4, 15, 38, 0.88);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  padding: 12px 18px;
-  backdrop-filter: blur(20px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  animation: bubbleAppear 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  border-radius: 20px;
+  padding: 14px 18px;
+  backdrop-filter: blur(24px);
+  animation: bubbleAppear 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   direction: rtl;
   text-align: right;
-  transition: all 0.2s ease;
+  transition: box-shadow 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.dialogue-bubble::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
 }
 
 @keyframes bubbleAppear {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0)   scale(1); }
 }
 
-/* User Bubble — Clean and comfortably aligned */
+/* ── USER BUBBLE — Premium right-aligned glass card ── */
 .dialogue-bubble.user-bubble {
-  background: rgba(14, 38, 77, 0.85);
-  border-right: 4px solid var(--blue-soft);
-  border-color: rgba(56, 189, 248, 0.25);
-  max-width: 85%;
-  align-self: flex-start; /* RTL: right side */
+  background: linear-gradient(135deg, rgba(30, 64, 120, 0.78), rgba(14, 38, 77, 0.85));
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 20px 4px 20px 20px;
+  box-shadow:
+    0 4px 24px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(56, 189, 248, 0.15);
+  max-width: 80%;
+  align-self: flex-start;
 }
 
-/* Assistant Bubble — Beautiful Glowing Answer */
+.dialogue-bubble.user-bubble::before {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.06), transparent);
+  opacity: 1;
+}
+
+.dialogue-bubble.user-bubble:hover {
+  box-shadow:
+    0 6px 32px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(56, 189, 248, 0.25),
+    0 0 0 1px rgba(56, 189, 248, 0.2);
+}
+
+/* ── ASSISTANT BUBBLE — Glowing cyan premium card ── */
 .dialogue-bubble.assistant-bubble {
-  background: rgba(3, 16, 42, 0.92);
-  border-right: 4px solid var(--cyan);
-  border-color: rgba(0, 229, 255, 0.35);
-  box-shadow: 0 0 25px rgba(0, 229, 255, 0.12), 0 8px 30px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(135deg, rgba(5, 20, 50, 0.94), rgba(3, 14, 36, 0.97));
+  border: 1px solid rgba(0, 229, 255, 0.22);
+  border-radius: 4px 20px 20px 20px;
+  box-shadow:
+    0 4px 30px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(0, 229, 255, 0.06),
+    inset 0 1px 0 rgba(0, 229, 255, 0.12);
   max-width: 100%;
+}
+
+.dialogue-bubble.assistant-bubble::before {
+  background: radial-gradient(ellipse at 0% 0%, rgba(0, 229, 255, 0.07), transparent 60%);
+  opacity: 1;
+}
+
+.dialogue-bubble.assistant-bubble:hover {
+  box-shadow:
+    0 8px 40px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(0, 229, 255, 0.2),
+    inset 0 1px 0 rgba(0, 229, 255, 0.18),
+    0 0 30px rgba(0, 229, 255, 0.08);
 }
 
 .bubble-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  gap: 8px;
 }
 
 .assistant-tag-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .bubble-author {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--cyan);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.dialogue-bubble.user-bubble .bubble-author {
+  color: var(--blue-soft);
+}
+
+.assistant-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(0,229,255,0.2), rgba(37,99,235,0.3));
+  border: 1px solid rgba(0,229,255,0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  flex-shrink: 0;
 }
 
 .assistant-model-pill {
   font-family: var(--font-mono);
   font-size: 10px;
-  color: var(--text-muted);
-  background: rgba(0, 229, 255, 0.08);
-  border: 1px solid rgba(0, 229, 255, 0.2);
-  padding: 1px 7px;
-  border-radius: 4px;
+  color: rgba(148, 163, 184, 0.75);
+  background: rgba(0, 229, 255, 0.06);
+  border: 1px solid rgba(0, 229, 255, 0.14);
+  padding: 2px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.03em;
 }
 
 .bubble-actions {
@@ -1252,28 +1323,35 @@ body.drag-active::after {
 }
 
 .bubble-time {
-  font-size: 11px;
-  color: var(--text-ghost);
+  font-size: 10.5px;
+  color: rgba(100, 116, 139, 0.7);
   font-family: var(--font-mono);
+  letter-spacing: 0.03em;
 }
 
 .bubble-mini-btn {
-  background: transparent;
-  border: none;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 7px;
   cursor: pointer;
   font-size: 13px;
   color: var(--text-muted);
-  transition: color 0.2s;
+  padding: 3px 7px;
+  transition: all 0.2s;
+  line-height: 1;
 }
 
 .bubble-mini-btn:hover {
+  background: rgba(0,229,255,0.1);
+  border-color: rgba(0,229,255,0.3);
   color: var(--cyan);
+  transform: translateY(-1px);
 }
 
 .bubble-content {
   font-size: 15px;
-  line-height: 1.8;
-  color: var(--text-primary);
+  line-height: 1.85;
+  color: #dde5f0;
   word-break: break-word;
   direction: rtl;
   text-align: right;
@@ -1448,116 +1526,393 @@ body.drag-active::after {
 /* ═════════════════════════════════════════════════════════════════════════════
    4. STABLE ANCHORED BOTTOM QUESTIONS BAR (ثابت بالأسفل تماماً)
    ═════════════════════════════════════════════════════════════════════════════ */
+/* ═════════════════════════════════════════════════════════════════════════════
+   4. REDESIGNED BOTTOM INPUT BAR v5.0 — Premium Glassmorphism
+   ═════════════════════════════════════════════════════════════════════════════ */
 .hud-bottom-bar {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  min-height: var(--bottom-bar-height);
   height: auto;
-  background: linear-gradient(180deg, rgba(2, 7, 18, 0.0) 0%, rgba(2, 7, 18, 0.96) 30%);
-  backdrop-filter: blur(24px);
-  border-top: 1px solid var(--border-subtle);
+  background: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  padding: 6px 14px 8px 14px;
+  padding: 8px 14px 10px 14px;
   z-index: 100;
-  gap: 6px;
+  gap: 7px;
+  pointer-events: none;
 }
 
+.hud-bottom-bar > * {
+  pointer-events: auto;
+}
+
+/* ── الحاوية الرئيسية لشريط الإدخال ── */
 .bar-container {
-  width: min(92vw, 840px);
-  background: rgba(4, 15, 36, 0.96);
-  border: 1px solid var(--border-cyan);
-  border-radius: 50px;
-  padding: 5px 8px;
+  width: min(94vw, 860px);
+  background: rgba(8, 20, 50, 0.95);
+  border: 1px solid rgba(0, 229, 255, 0.2);
+  border-radius: 18px;
+  padding: 6px 8px 6px 10px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  box-shadow: 
-    0 8px 30px rgba(0, 0, 0, 0.7),
-    0 0 18px rgba(0, 229, 255, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: border-color 0.25s, box-shadow 0.25s;
+  gap: 6px;
+  box-shadow:
+    0 -2px 0 rgba(0, 229, 255, 0.05) inset,
+    0 4px 60px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(30px) saturate(1.6);
+  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.bar-container::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 15%;
+  right: 15%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.35), transparent);
+  pointer-events: none;
 }
 
 .bar-container:focus-within {
-  border-color: var(--cyan);
-  box-shadow: 
-    0 12px 40px rgba(0, 0, 0, 0.7),
-    0 0 28px rgba(0, 229, 255, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  border-color: rgba(0, 229, 255, 0.45);
+  box-shadow:
+    0 -2px 0 rgba(0, 229, 255, 0.08) inset,
+    0 4px 50px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(0, 229, 255, 0.08),
+    0 0 40px rgba(0, 229, 255, 0.1);
 }
 
-/* Mic Trigger Button */
-.bar-mic-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.35), rgba(0, 229, 255, 0.2));
-  border: 1px solid var(--border-cyan);
-  color: #fff;
+/* ── حقل الإدخال النصي ── */
+.bar-input-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.bar-input-field {
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-family: var(--font-ar);
+  font-size: 15.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  direction: rtl;
+  caret-color: var(--cyan);
+  padding: 6px 2px;
+  letter-spacing: 0.01em;
+}
+
+.bar-input-field::placeholder {
+  color: rgba(148, 163, 184, 0.55);
+  font-weight: 300;
+  font-size: 14.5px;
+}
+
+/* ── أزرار الشريط ── */
+.bar-icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 19px;
+  font-size: 17px;
+  flex-shrink: 0;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bar-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.bar-icon-btn:active {
+  transform: scale(0.94);
+}
+
+/* زر الميكروفون */
+.bar-mic-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(37, 99, 235, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: var(--blue-soft);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
   flex-shrink: 0;
   position: relative;
-  transition: all 0.2s ease;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+.bar-mic-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 120%, rgba(56, 189, 248, 0.25), transparent 60%);
+  opacity: 0;
+  transition: opacity 0.3s;
 }
 
 .bar-mic-btn:hover {
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.7), rgba(0, 229, 255, 0.5));
-  box-shadow: 0 0 18px var(--cyan);
-  transform: scale(1.05);
+  background: rgba(37, 99, 235, 0.3);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #fff;
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.3);
+  transform: translateY(-1px);
+}
+
+.bar-mic-btn:hover::after {
+  opacity: 1;
 }
 
 .bar-mic-btn.recording {
-  background: linear-gradient(135deg, var(--red), #ff6b00) !important;
-  box-shadow: 0 0 25px var(--red), 0 0 50px var(--red) !important;
-  animation: micRecordingPulse 1s infinite alternate;
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.4), rgba(220, 38, 38, 0.5)) !important;
+  border-color: rgba(239, 68, 68, 0.8) !important;
+  color: #fca5a5 !important;
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.45), 0 0 40px rgba(239, 68, 68, 0.2) !important;
+  animation: micPulse 1s ease-in-out infinite alternate;
 }
 
-/* Attachments Preview Strip */
+@keyframes micPulse {
+  0%   { box-shadow: 0 0 12px rgba(239, 68, 68, 0.4); }
+  100% { box-shadow: 0 0 28px rgba(239, 68, 68, 0.7), 0 0 50px rgba(239, 68, 68, 0.3); }
+}
+
+.mic-waves {
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 1px solid currentColor;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bar-mic-btn.recording .mic-waves {
+  animation: micWave 1.4s ease-out infinite;
+}
+
+@keyframes micWave {
+  0%   { transform: scale(1);    opacity: 0.5; }
+  100% { transform: scale(1.6);  opacity: 0; }
+}
+
+/* زر الإرسال — Premium gradient */
+.bar-send-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2563eb, #00c8e8);
+  border: none;
+  color: #fff;
+  font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+  overflow: hidden;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 2px 14px rgba(0, 100, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.bar-send-btn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50%;
+  background: linear-gradient(180deg, rgba(255,255,255,0.15), transparent);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.bar-send-btn:hover {
+  background: linear-gradient(135deg, #3b82f6, #00e5ff);
+  box-shadow: 0 4px 24px rgba(0, 200, 255, 0.5), inset 0 1px 0 rgba(255,255,255,0.3);
+  transform: translateY(-2px) scale(1.04);
+}
+
+.bar-send-btn:active {
+  transform: scale(0.93);
+  box-shadow: 0 1px 8px rgba(0, 100, 235, 0.3);
+}
+
+.send-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition: transform 0.2s;
+}
+
+.bar-send-btn:hover .send-arrow {
+  transform: translateX(-2px);
+}
+
+/* زر الإرفاق */
+.bar-attach-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(255, 183, 3, 0.08);
+  border: 1px solid rgba(255, 183, 3, 0.25);
+  color: rgba(255, 183, 3, 0.7);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bar-attach-btn:hover {
+  background: rgba(255, 183, 3, 0.18);
+  border-color: rgba(255, 183, 3, 0.55);
+  color: var(--gold);
+  box-shadow: 0 0 16px rgba(255, 183, 3, 0.25);
+  transform: translateY(-1px);
+}
+
+/* زر الشاشة */
+.bar-screen-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  color: rgba(16, 185, 129, 0.7);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bar-screen-btn:hover {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: var(--green);
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.3);
+  transform: translateY(-1px);
+}
+
+.bar-screen-btn.streaming {
+  background: rgba(16, 185, 129, 0.3) !important;
+  border-color: var(--green) !important;
+  color: var(--green) !important;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.5) !important;
+  animation: screenPulse 1.2s infinite alternate;
+}
+
+@keyframes screenPulse {
+  from { box-shadow: 0 0 10px rgba(16, 185, 129, 0.3); }
+  to   { box-shadow: 0 0 25px rgba(16, 185, 129, 0.7); }
+}
+
+/* زر الكاميرا */
+.bar-camera-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(168, 85, 247, 0.08);
+  border: 1px solid rgba(168, 85, 247, 0.25);
+  color: rgba(168, 85, 247, 0.7);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bar-camera-btn:hover {
+  background: rgba(168, 85, 247, 0.18);
+  border-color: rgba(168, 85, 247, 0.55);
+  color: #c084fc;
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.3);
+  transform: translateY(-1px);
+}
+
+.bar-camera-btn.streaming {
+  background: rgba(236, 72, 153, 0.3) !important;
+  border-color: #f472b6 !important;
+  color: #f472b6 !important;
+  box-shadow: 0 0 20px rgba(236, 72, 153, 0.5) !important;
+  animation: screenPulse 1s infinite alternate;
+}
+
+/* ── بريفيو المرفقات ── */
 .bar-attachments-preview {
-  width: min(92vw, 840px);
+  width: min(94vw, 860px);
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
   overflow-x: auto;
-  margin-bottom: 6px;
-  background: rgba(3, 12, 30, 0.9);
-  border: 1px solid var(--border-cyan);
-  border-radius: 12px;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
-  animation: slideUpChip 0.2s ease-out;
+  background: rgba(8, 20, 50, 0.88);
+  border: 1px solid rgba(0, 229, 255, 0.18);
+  border-radius: 14px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+  animation: slideUpChip 0.25s ease-out;
+  scrollbar-width: none;
 }
 
+.bar-attachments-preview::-webkit-scrollbar { display: none; }
+
 @keyframes slideUpChip {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 .att-chip {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(0, 229, 255, 0.12);
-  border: 1px solid var(--cyan);
-  border-radius: 8px;
-  padding: 4px 8px;
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.2);
+  border-radius: 10px;
+  padding: 4px 10px;
   font-size: 12px;
-  color: #fff;
+  color: var(--text-secondary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .att-chip img {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 4px;
   object-fit: cover;
 }
@@ -1570,178 +1925,70 @@ body.drag-active::after {
 
 .att-chip-del {
   cursor: pointer;
-  color: var(--red);
+  color: rgba(239, 68, 68, 0.7);
   font-weight: bold;
-  padding: 0 4px;
+  padding: 0 3px;
   border-radius: 4px;
+  transition: color 0.2s;
 }
 
 .att-chip-del:hover {
-  background: rgba(239, 68, 68, 0.2);
+  color: var(--red);
 }
 
-/* Screen Eye Button (انظر للشاشة) */
-.bar-screen-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.35), rgba(0, 229, 255, 0.25));
-  border: 1px solid rgba(16, 185, 129, 0.6);
-  color: #fff;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 19px;
-  flex-shrink: 0;
-  transition: all 0.2s ease;
-}
-
-.bar-screen-btn:hover {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.7), rgba(0, 229, 255, 0.6));
-  box-shadow: 0 0 18px rgba(16, 185, 129, 0.8);
-  transform: scale(1.05);
-}
-
-.bar-screen-btn.streaming {
-  background: linear-gradient(135deg, #ef4444, #10b981) !important;
-  box-shadow: 0 0 22px #10b981, 0 0 40px rgba(16, 185, 129, 0.5) !important;
-  animation: screenPulse 1.2s infinite alternate;
-}
-
-@keyframes screenPulse {
-  from { filter: brightness(1); }
-  to { filter: brightness(1.35); box-shadow: 0 0 28px #10b981; }
-}
-
-/* Live Camera Button (كاميرا حية ومراقبة فيديو) */
-.bar-camera-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.35), rgba(168, 85, 247, 0.25));
-  border: 1px solid rgba(236, 72, 153, 0.6);
-  color: #fff;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 19px;
-  flex-shrink: 0;
-  transition: all 0.2s ease;
-}
-
-.bar-camera-btn:hover {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.7), rgba(168, 85, 247, 0.6));
-  box-shadow: 0 0 18px rgba(236, 72, 153, 0.8);
-  transform: scale(1.05);
-}
-
-.bar-camera-btn.streaming {
-  background: linear-gradient(135deg, #ef4444, #f43f5e) !important;
-  box-shadow: 0 0 22px #ef4444, 0 0 40px rgba(239, 68, 68, 0.6) !important;
-  animation: screenPulse 1.2s infinite alternate;
-}
-
-/* File / Media Attach Button (إرفاق ملفات) */
-.bar-attach-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, rgba(255, 183, 3, 0.35), rgba(245, 158, 11, 0.2));
-  border: 1px solid rgba(255, 183, 3, 0.6);
-  color: #fff;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 19px;
-  flex-shrink: 0;
-  transition: all 0.2s ease;
-}
-
-.bar-attach-btn:hover {
-  background: linear-gradient(135deg, rgba(255, 183, 3, 0.7), rgba(245, 158, 11, 0.6));
-  box-shadow: 0 0 18px var(--amber);
-  transform: scale(1.05);
-}
-
-/* Input Field Box */
-.bar-input-box {
-  flex: 1;
-}
-
-.bar-input-field {
-  width: 100%;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: #fff;
-  font-family: var(--font-ar);
-  font-size: 15px;
-  font-weight: 500;
-  direction: rtl;
-  caret-color: var(--cyan);
-}
-
-.bar-input-field::placeholder {
-  color: var(--text-ghost);
-  font-weight: 400;
-}
-
-/* Provider Selector Pill */
+/* ── Provider Selector ── */
 .bar-provider-wrapper {
   flex-shrink: 0;
 }
 
 .bar-provider-select {
-  background: rgba(0, 229, 255, 0.06);
-  border: 1px solid var(--border-cyan);
-  color: var(--text-secondary);
-  padding: 6px 10px;
-  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  padding: 6px 12px;
+  border-radius: 10px;
   font-family: var(--font-ar);
   font-size: 12px;
   outline: none;
   cursor: pointer;
   transition: all 0.2s;
+  max-width: 160px;
 }
 
-.bar-provider-select:hover {
-  border-color: var(--cyan);
+.bar-provider-select:hover,
+.bar-provider-select:focus {
+  border-color: rgba(0, 229, 255, 0.4);
   color: var(--cyan);
+  background: rgba(0, 229, 255, 0.06);
 }
 
 .bar-provider-select option {
-  background: #020c1e;
-  color: #fff;
+  background: #040f26;
+  color: #e2e8f0;
 }
 
-/* Send Button */
-.bar-send-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, var(--blue), var(--cyan));
-  border: none;
-  color: #000;
-  font-size: 18px;
-  font-weight: bold;
-  cursor: pointer;
+/* زر الأوامر المخصصة */
+.bar-custom-rules-btn {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-ghost);
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-family: var(--font-ar);
+  cursor: pointer;
+  transition: all 0.2s;
   flex-shrink: 0;
-  transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
-.bar-send-btn:hover {
-  box-shadow: 0 0 20px var(--cyan);
-  transform: scale(1.05);
-}
-
-.bar-send-btn:active {
-  transform: scale(0.96);
+.bar-custom-rules-btn:hover {
+  background: rgba(255, 183, 3, 0.08);
+  border-color: rgba(255, 183, 3, 0.25);
+  color: var(--gold-soft);
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
@@ -2542,295 +2789,766 @@ input:checked + .slider:before {
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
-   9. RESPONSIVE BREAKPOINTS (Mobile Phone Layout)
+   9-A. DESKTOP LAYOUT FIXES (min-width: 769px) — تنظيم سطح المكتب
+   إخفاء أزرار الجوال وتنظيم الشريط العلوي على الكمبيوتر
    ═════════════════════════════════════════════════════════════════════════════ */
-@media (max-width: 768px) {
-  /* إخفاء العناصر المشتتة وخطوط المسح لتوفير راحة تامة للعين */
-  .scanlines { display: none !important; }
-  .hologram-grid { opacity: 0.2 !important; }
-  .topbar-center { display: none !important; }
-  .hud-side-panel { display: none !important; }
-  .hud-subnodes-orbit { display: none !important; }
-  .hud-nodes-constellation { display: none !important; }
-  .hud-circuit-svg { display: none !important; }
-  .win-controls { display: none !important; }
-  .user-auth-wrapper { display: none !important; }
-  .topbar-clock-pill { display: none !important; }
+@media (min-width: 769px) {
 
-  /* زر القائمة العلوية الأنيق */
-  .mobile-menu-btn { 
-    display: inline-flex !important; 
-    padding: 6px 12px;
-    border-radius: 20px;
-    font-size: 13px;
-    box-shadow: 0 0 10px rgba(0, 229, 255, 0.15);
-  }
-  .topbar-btn:not(.mobile-menu-btn) { display: none !important; }
-  .topbar-auth-box { display: none !important; }
-
-  /* شريط علوي أنيق وهادئ ومريح للعين */
-  .hud-topbar {
-    padding: 6px 12px;
-    height: 48px;
-    justify-content: space-between;
-    background: rgba(8, 13, 24, 0.94);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  }
-
-  .topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .brand-pill {
-    padding: 4px 10px;
-    background: rgba(0, 229, 255, 0.06);
-    border: 1px solid rgba(0, 229, 255, 0.2);
-    border-radius: 16px;
-  }
-
-  .brand-title {
-    font-size: 12px;
-    letter-spacing: 1.5px;
-    font-weight: 700;
-  }
-
-  .quick-status-badge {
-    font-size: 11px;
-    color: #94a3b8;
-  }
-
-  /* مساحة الشاشة الرئيسية */
-  .hud-viewport {
-    padding: 6px 10px;
-    gap: 0;
-    top: 48px;
-    bottom: 82px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
-  }
-
-  .hud-center-stage {
-    width: 100%;
-    flex: 0 0 auto;
-    padding-top: 10px;
-    transition: all 0.35s ease;
-  }
-
-  /* إخفاء النواة الضخمة عند بدء المحادثة لإعطاء 100% من الشاشة لرسائل مريحة للقراءة */
-  body.chat-started .hud-center-stage {
+  /* ── إخفاء أزرار الجوال تماماً على الكمبيوتر ────────────────────────────── */
+  .mobile-drawer-btn,
+  .mobile-new-btn,
+  .mobile-settings-btn,
+  .mobile-menu-btn,
+  .mobile-commands-dropdown {
     display: none !important;
   }
 
-  body.chat-started .hud-viewport {
-    bottom: 82px;
+  /* ── الشريط العلوي: ثابت الارتفاع مع overflow محكوم ────────────────────── */
+  .hud-topbar {
+    height: var(--topbar-height) !important;
+    min-height: var(--topbar-height) !important;
+    max-height: var(--topbar-height) !important;
+    overflow: hidden !important;
+    padding: 0 16px !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 0 !important;
   }
 
-  .core-brand-badge { 
-    margin-bottom: 2px;
+  /* ── topbar-right: الجانب الأيمن (برند + حالة) ─────────────────────────── */
+  .topbar-right {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    flex-shrink: 0 !important;
+    flex-wrap: nowrap !important;
+    min-width: 0 !important;
   }
 
-  .core-brand-pill {
-    font-size: 11px;
-    padding: 3px 12px;
+  /* ── topbar-center: المركز (المحرك + الساعة) ───────────────────────────── */
+  .topbar-center {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    flex: 1 !important;
+    justify-content: center !important;
+    flex-shrink: 1 !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
   }
 
-  .orb-stage {
-    margin-top: 2px;
-    margin-bottom: 6px;
-    transform: scale(0.72);
-    transition: transform 0.3s ease;
+  /* ── topbar-left: الجانب الأيسر (أزرار الأوامر) ───────────────────────── */
+  .topbar-left {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex-shrink: 0 !important;
+    flex-wrap: nowrap !important;
+    min-width: 0 !important;
   }
 
-  .orb-container { 
-    width: 140px; 
-    height: 140px; 
+  /* ── الأزرار في topbar-left: حجم مضبوط ────────────────────────────────── */
+  .topbar-left .topbar-btn {
+    height: 32px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
   }
 
-  .arc-core { 
-    inset: 24px; 
+  /* ── إخفاء النص وإبقاء الأيقونة فقط للأزرار الثانوية لتوفير المساحة ────── */
+  .topbar-left .topbar-btn .btn-label {
+    display: none !important;
   }
 
-  .orb-state-readout {
-    font-size: 11px;
-    margin-top: 4px;
-    letter-spacing: 1px;
+  /* إظهار النص فقط للأزرار المهمة */
+  #btn-settings .btn-label,
+  #btn-history .btn-label,
+  #btn-custom-rules .btn-label {
+    display: inline !important;
   }
 
+  /* ── إخفاء صوت والنوافذ للتوفير ────────────────────────────────────────── */
+  .win-controls {
+    display: flex !important;
+  }
+
+  /* ── أزرار الصوت والشاشة: حجم مضغوط ───────────────────────────────────── */
+  .voice-select-btn {
+    height: 32px !important;
+    padding: 0 8px !important;
+  }
+
+  .wake-word-btn {
+    height: 32px !important;
+    padding: 0 8px !important;
+  }
+
+  .mode-pill-btn {
+    height: 32px !important;
+    padding: 0 8px !important;
+  }
+
+  /* ── الساعة في الشريط العلوي ────────────────────────────────────────────── */
+  .topbar-clock-pill {
+    padding: 3px 10px !important;
+    font-size: 12px !important;
+  }
+
+  /* ── محرك الذكاء في الشريط العلوي ──────────────────────────────────────── */
+  .active-engine-badge {
+    padding: 3px 10px !important;
+    font-size: 11px !important;
+    max-width: 200px !important;
+    overflow: hidden !important;
+    white-space: nowrap !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .engine-name {
+    overflow: hidden !important;
+    white-space: nowrap !important;
+    text-overflow: ellipsis !important;
+    max-width: 150px !important;
+    display: inline-block !important;
+  }
+
+  /* ── هاتف وشارة المستخدم: مضغوطة ──────────────────────────────────────── */
+  .mobile-connect-btn .btn-label {
+    display: none !important;
+  }
+  .mobile-connect-btn {
+    padding: 0 8px !important;
+    width: 32px !important;
+    height: 32px !important;
+    justify-content: center !important;
+  }
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   9. RESPONSIVE BREAKPOINTS (Mobile Phone Layout — ChatGPT Inspired & Clean)
+   ═════════════════════════════════════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  /* منع الارتجاج والتمرير العشوائي لكامل الشاشة وتثبيت الإدخال بسلاسة */
+  html, body.jarvis-body {
+    height: 100% !important;
+    height: 100dvh !important;
+    overflow: hidden !important;
+    position: relative !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* إخفاء العناصر المشتتة لسطح المكتب تماماً لتوفير راحة تامة ومساحة 100% للشات */
+  .scanlines,
+  .hologram-grid,
+  .topbar-center,
+  .hud-side-panel,
+  .hud-panel-left,
+  .hud-panel-right,
+  .hud-subnodes-orbit,
+  .hud-nodes-constellation,
+  .hud-circuit-svg,
+  #hud-circuit-svg,
+  #circuit-network-svg,
+  .hud-subnode,
+  .sub-node-pod,
+  .win-controls,
+  .user-auth-wrapper,
+  .topbar-clock-pill,
+  .topbar-auth-box,
+  .brand-tag,
   .orb-hint {
-    display: none;
+    display: none !important;
   }
 
-  /* منطقة الحوار والمحادثة المريحة والمنظمة */
+  /* ── 1. شريط علوي أنيق وهادئ للجوال مع استجابة كاملة للضغط ────────── */
+  .hud-topbar, .hud-topbar * {
+    -webkit-app-region: no-drag !important;
+  }
+
+  .hud-topbar {
+    height: 52px !important;
+    min-height: 52px !important;
+    padding: 0 12px !important;
+    background: rgba(6, 12, 24, 0.98) !important;
+    backdrop-filter: blur(20px) !important;
+    -webkit-backdrop-filter: blur(20px) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    z-index: 1000 !important;
+    flex-shrink: 0 !important;
+    pointer-events: auto !important;
+  }
+
+  .topbar-right {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    pointer-events: auto !important;
+    -webkit-app-region: no-drag !important;
+  }
+
+  .brand-pill {
+    padding: 4px 10px !important;
+    background: rgba(0, 229, 255, 0.08) !important;
+    border: 1px solid rgba(0, 229, 255, 0.25) !important;
+    border-radius: 16px !important;
+    pointer-events: auto !important;
+  }
+
+  .brand-title {
+    font-size: 13px !important;
+    letter-spacing: 1.2px !important;
+    font-weight: 700 !important;
+  }
+
+  .quick-status-badge {
+    display: none !important;
+  }
+
+  .topbar-left {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    pointer-events: auto !important;
+    -webkit-app-region: no-drag !important;
+  }
+
+  .topbar-btn:not(.mobile-menu-btn):not(.mobile-drawer-btn):not(.mobile-new-btn):not(.mobile-settings-btn) { 
+    display: none !important; 
+  }
+
+  /* أزرار التنقل الدائرية الأنيقة في الشريط العلوي */
+  .mobile-drawer-btn,
+  .mobile-new-btn,
+  .mobile-settings-btn,
+  .mobile-menu-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: 50% !important;
+    width: 38px !important;
+    height: 38px !important;
+    padding: 0 !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.15) !important;
+    color: #f8fafc !important;
+    cursor: pointer !important;
+    pointer-events: auto !important;
+    touch-action: manipulation !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3) !important;
+    flex-shrink: 0 !important;
+    -webkit-app-region: no-drag !important;
+    -webkit-tap-highlight-color: rgba(0, 229, 255, 0.25) !important;
+  }
+
+  .mobile-drawer-btn {
+    font-size: 19px !important;
+    background: rgba(0, 229, 255, 0.12) !important;
+    border-color: rgba(0, 229, 255, 0.35) !important;
+    color: #00e5ff !important;
+  }
+
+  .mobile-new-btn {
+    font-size: 20px !important;
+    background: rgba(16, 185, 129, 0.18) !important;
+    border-color: rgba(16, 185, 129, 0.4) !important;
+    color: #10b981 !important;
+  }
+
+  .mobile-menu-btn {
+    width: auto !important;
+    border-radius: 18px !important;
+    padding: 4px 10px !important;
+    font-size: 12px !important;
+    gap: 4px !important;
+    background: rgba(0, 229, 255, 0.12) !important;
+    border-color: rgba(0, 229, 255, 0.3) !important;
+    color: #00e5ff !important;
+  }
+
+  .mobile-settings-btn {
+    font-size: 16px !important;
+    color: #94a3b8 !important;
+  }
+
+  /* ── 2. مساحة الشاشة الرئيسية — 100% للشات بأسلوب ChatGPT ────────────── */
+  .hud-viewport {
+    position: absolute !important;
+    top: 52px !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    height: calc(100dvh - 52px) !important;
+    max-height: calc(100dvh - 52px) !important;
+    padding: 0 0 94px 0 !important; /* مساحة للشريط السفلي المريح */
+    margin: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    z-index: 10 !important;
+    pointer-events: auto !important;
+  }
+
+  /* إخفاء النواة الضخمة على الجوال تماماً لمنع التكدس والتراص */
+  .hud-center-stage {
+    display: none !important;
+  }
+
+  /* ── 3. مساحة الحوار والمحادثة المريحة ────────────────────────────── */
   .dialogue-dock {
-    position: relative;
-    bottom: auto;
-    left: auto;
-    transform: none;
-    width: 100%;
-    flex: 1 1 auto;
-    height: 100%;
-    max-height: none;
-    margin-bottom: 2px;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+    position: relative !important;
+    top: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    right: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    flex: 1 1 auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    z-index: 15 !important;
+    pointer-events: auto !important;
+  }
+
+  /* ── شاشة الترحيب بأسلوب ChatGPT النظيف الفخم ─────────────────────── */
+  .chat-welcome-hero {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin: auto auto !important;
+    padding: 24px 16px !important;
+    text-align: center !important;
+    max-width: 440px !important;
+    width: 100% !important;
+    animation: fadeInWelcome 0.3s ease-out !important;
+  }
+
+  .chat-welcome-hero.hidden {
+    display: none !important;
+  }
+
+  @keyframes fadeInWelcome {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .welcome-orb-mini {
+    width: 52px !important;
+    height: 52px !important;
+    border-radius: 50% !important;
+    background: radial-gradient(circle, rgba(0, 229, 255, 0.3) 0%, rgba(2, 132, 199, 0.1) 70%) !important;
+    border: 1px solid rgba(0, 229, 255, 0.5) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 24px !important;
+    margin-bottom: 14px !important;
+    box-shadow: 0 0 20px rgba(0, 229, 255, 0.3) !important;
+    animation: miniOrbPulse 2.5s infinite ease-in-out alternate !important;
+  }
+
+  @keyframes miniOrbPulse {
+    0% { transform: scale(0.95); box-shadow: 0 0 15px rgba(0, 229, 255, 0.2); }
+    100% { transform: scale(1.05); box-shadow: 0 0 25px rgba(0, 229, 255, 0.45); }
+  }
+
+  .welcome-title {
+    font-size: 20px !important;
+    font-weight: 800 !important;
+    color: #f8fafc !important;
+    margin: 0 0 6px 0 !important;
+    font-family: var(--font-ar) !important;
+  }
+
+  .welcome-subtitle {
+    font-size: 13.5px !important;
+    color: #94a3b8 !important;
+    margin: 0 0 18px 0 !important;
+    line-height: 1.5 !important;
+    font-family: var(--font-ar) !important;
+  }
+
+  .welcome-suggestions {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .suggestion-chip {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
+    width: 100% !important;
+    padding: 12px 16px !important;
+    background: rgba(8, 20, 50, 0.85) !important;
+    border: 1px solid rgba(255, 255, 255, 0.09) !important;
+    border-radius: 14px !important;
+    color: #cbd5e1 !important;
+    font-family: var(--font-ar) !important;
+    font-size: 13.5px !important;
+    font-weight: 500 !important;
+    cursor: pointer !important;
+    text-align: right !important;
+    direction: rtl !important;
+    pointer-events: auto !important;
+    touch-action: manipulation !important;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    -webkit-tap-highlight-color: rgba(0, 229, 255, 0.15) !important;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.04) inset !important;
+  }
+
+  .suggestion-chip:active, .suggestion-chip:hover {
+    background: rgba(0, 229, 255, 0.1) !important;
+    border-color: rgba(0, 229, 255, 0.35) !important;
+    color: #e0f2fe !important;
+    transform: translateY(-2px) !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 229, 255, 0.15) !important;
+  }
+
+  body.chat-started .dialogue-dock {
+    display: flex !important;
   }
 
   .dialogue-dock-controls {
-    margin-bottom: 4px;
-    justify-content: flex-end;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    padding: 4px 12px !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+    background: rgba(8, 14, 26, 0.6) !important;
+    flex-shrink: 0 !important;
   }
 
   .dialogue-mini-action {
-    font-size: 11px;
-    padding: 3px 9px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: #94a3b8;
+    font-size: 11px !important;
+    padding: 3px 10px !important;
+    border-radius: 12px !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    color: #94a3b8 !important;
   }
 
-  .dialogue-scroll-area { 
-    width: 100%;
-    max-width: 100%;
-    flex: 1;
-    overflow-y: auto;
-    padding: 6px 4px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    -webkit-overflow-scrolling: touch;
-    scroll-behavior: smooth;
-  }
-
-  /* بالونات المحادثة — خط مريح وألوان مهدئة للبصر */
-  .dialogue-bubble {
-    max-width: 92%;
-    padding: 12px 16px;
-    font-size: 15px;
-    line-height: 1.68;
-    border-radius: 18px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-    word-break: break-word;
-  }
-
-  .assistant-bubble {
-    border-bottom-right-radius: 4px;
-    background: rgba(15, 23, 42, 0.88) !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
-    color: #f1f5f9;
-  }
-
-  .user-bubble {
-    border-bottom-left-radius: 4px;
-    background: linear-gradient(135deg, #1d4ed8, #2563eb) !important;
-    border: none !important;
-    color: #ffffff;
-    align-self: flex-start;
-  }
-
-  /* شريط الإدخال السفلي — منظم، مريح للإبهام، واختيار النموذج ظاهر وواضح */
-  .hud-bottom-bar { 
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 5px;
-    padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 8px)) 10px;
-    background: linear-gradient(180deg, rgba(8, 13, 24, 0.75) 0%, rgba(6, 11, 20, 0.98) 40%);
-    backdrop-filter: blur(25px);
-    -webkit-backdrop-filter: blur(25px);
-    border-top: 1px solid rgba(255, 255, 255, 0.07);
-    z-index: 1000;
-  }
-
-  /* محدد الموديل كـ كبسولة أنيقة واضحة في الموبايل */
-  .bar-provider-wrapper { 
+  .dialogue-scroll-area {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 1 1 auto !important;
+    height: 100% !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    padding: 12px 14px 20px 14px !important;
     display: flex !important;
-    align-self: center;
-    order: -1;
-    background: rgba(15, 23, 42, 0.9);
-    border: 1px solid rgba(0, 229, 255, 0.25);
-    border-radius: 20px;
-    padding: 2px 10px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    flex-direction: column !important;
+    gap: 14px !important;
+    scroll-behavior: smooth !important;
+  }
+
+  /* ── 4. بالونات المحادثة المنظمة — مريحة للعين وفخمة ────────────────── */
+  .dialogue-bubble {
+    width: auto !important;
+    padding: 13px 16px !important;
+    font-size: 15px !important;
+    line-height: 1.75 !important;
+    word-break: break-word !important;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4) !important;
+    transition: none !important;
+    animation: none !important;
+    border-radius: 18px !important;
+  }
+
+  .dialogue-bubble.user-bubble {
+    max-width: 85% !important;
+    align-self: flex-start !important;
+    margin-inline-start: auto !important;
+    margin-inline-end: 0 !important;
+    background: linear-gradient(135deg, rgba(30, 64, 120, 0.9), rgba(14, 38, 77, 0.95)) !important;
+    border: 1px solid rgba(56, 189, 248, 0.25) !important;
+    border-radius: 18px 4px 18px 18px !important;
+    color: #e2e8f0 !important;
+  }
+
+  .dialogue-bubble.assistant-bubble {
+    max-width: 98% !important;
+    align-self: stretch !important;
+    background: linear-gradient(135deg, rgba(5, 18, 48, 0.97), rgba(3, 12, 30, 0.99)) !important;
+    border: 1px solid rgba(0, 229, 255, 0.2) !important;
+    border-radius: 4px 18px 18px 18px !important;
+    color: #dde5f0 !important;
+  }
+
+  .bubble-content {
+    font-size: 15px !important;
+    line-height: 1.75 !important;
+    direction: rtl !important;
+    text-align: right !important;
+  }
+
+  .bubble-content p {
+    margin: 0 0 10px 0 !important;
+  }
+
+  .bubble-content p:last-child {
+    margin-bottom: 0 !important;
+  }
+
+  /* القوائم المرقمة والنقطية داخل الردود بأسلوب واضح ومريح */
+  .bubble-content ol,
+  .bubble-content .bubble-ol {
+    margin: 10px 0 12px 0 !important;
+    padding-inline-start: 22px !important;
+    padding-right: 22px !important;
+    list-style: decimal outside !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+
+  .bubble-content ol li,
+  .bubble-content .bubble-ol li {
+    padding: 2px 0 !important;
+    line-height: 1.7 !important;
+    color: #f1f5f9 !important;
+    position: static !important;
+  }
+
+  .bubble-content ol li::before,
+  .bubble-content .bubble-ol li::before {
+    display: none !important;
+  }
+
+  .bubble-content ul,
+  .bubble-content .bubble-ul {
+    margin: 10px 0 12px 0 !important;
+    padding-inline-start: 20px !important;
+    padding-right: 20px !important;
+    list-style: disc outside !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+
+  .bubble-content ul li,
+  .bubble-content .bubble-ul li {
+    padding: 2px 0 !important;
+    line-height: 1.7 !important;
+    color: #f1f5f9 !important;
+    position: static !important;
+  }
+
+  .bubble-content ul li::before,
+  .bubble-content .bubble-ul li::before {
+    display: none !important;
+  }
+
+  .bubble-heading {
+    margin: 14px 0 8px 0 !important;
+    color: #00e5ff !important;
+    font-weight: 700 !important;
+    font-size: 15px !important;
+  }
+
+  /* ── 5. شريط الإدخال السفلي — صف واحد فخم بدون أي تكدس ─────────────── */
+  .hud-bottom-bar {
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 8px)) 10px !important;
+    background: transparent !important;
+    z-index: 2000 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 4px !important;
+    pointer-events: none !important;
+  }
+
+  .hud-bottom-bar > * {
+    pointer-events: auto !important;
+  }
+
+  /* كبسولة اختيار الموديل أنيقة وصغيرة فوق شريط الإدخال مباشرة */
+  .bar-provider-wrapper {
+    display: flex !important;
+    align-self: center !important;
+    order: -1 !important;
+    background: rgba(15, 23, 42, 0.95) !important;
+    border: 1px solid rgba(0, 229, 255, 0.3) !important;
+    border-radius: 18px !important;
+    padding: 2px 10px !important;
+    margin-bottom: 2px !important;
+    pointer-events: auto !important;
   }
 
   .bar-provider-select {
     font-size: 11.5px !important;
-    padding: 2px 4px !important;
     color: #00e5ff !important;
     background: transparent !important;
     border: none !important;
     outline: none !important;
-    font-weight: 700;
-    font-family: var(--font-ar);
-    direction: rtl;
+    font-weight: 700 !important;
+    font-family: var(--font-ar) !important;
+    direction: rtl !important;
+    pointer-events: auto !important;
+    cursor: pointer !important;
   }
 
   .bar-container {
-    width: 100%;
-    max-width: 100%;
-    padding: 4px 6px;
-    gap: 6px;
-    border-radius: 28px;
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    width: 100% !important;
+    max-width: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 4px 6px 4px 8px !important;
+    border-radius: 16px !important;
+    background: rgba(8, 20, 50, 0.95) !important;
+    border: 1px solid rgba(0, 229, 255, 0.18) !important;
+    box-shadow: 0 2px 20px rgba(0, 0, 0, 0.5) !important;
+    pointer-events: auto !important;
+  }
+
+  /* إخفاء الأزرار الزائدة من شريط الشات لمنع التكدس وتوفير المساحة لمربع الكتابة (كلها في قائمة أوامر) */
+  .bar-screen-btn,
+  .bar-camera-btn,
+  .bar-custom-rules-btn {
+    display: none !important;
+  }
+
+  .bar-attach-btn {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 50% !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.15) !important;
+    color: #e2e8f0 !important;
+    font-size: 17px !important;
+    flex-shrink: 0 !important;
+    cursor: pointer !important;
+    pointer-events: auto !important;
+    touch-action: manipulation !important;
+    -webkit-tap-highlight-color: rgba(0, 229, 255, 0.2) !important;
+  }
+
+  .bar-input-box {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    pointer-events: auto !important;
+  }
+
+  .bar-input-field {
+    width: 100% !important;
+    font-size: 16px !important; /* يمنع الزووم التلقائي المزعج في الآيفون والجوالات */
+    padding: 8px 10px !important;
+    background: transparent !important;
+    border: none !important;
+    outline: none !important;
+    color: #ffffff !important;
+    direction: rtl !important;
+    text-align: right !important;
+    pointer-events: auto !important;
+    cursor: text !important;
+    -webkit-user-select: text !important;
+    user-select: text !important;
+    touch-action: manipulation !important;
+  }
+
+  .bar-input-field::placeholder {
+    color: #64748b !important;
+    font-size: 14px !important;
   }
 
   .bar-mic-btn {
-    width: 42px;
-    height: 42px;
-    font-size: 18px;
-    border-radius: 50%;
-    flex-shrink: 0;
-  }
-
-  .bar-attach-btn,
-  .bar-camera-btn,
-  .bar-screen-btn {
-    width: 36px;
-    height: 36px;
-    font-size: 16px;
-    flex-shrink: 0;
-  }
-
-  .bar-screen-btn {
-    display: none;
-  }
-
-  .bar-input-field { 
-    font-size: 16px; /* منع الـ zoom التلقائي في هواتف آيفون وسفاري */
-    padding: 8px 12px;
-    direction: rtl;
-    text-align: right;
-    color: #f8fafc;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 12px !important;
+    background: rgba(37, 99, 235, 0.18) !important;
+    border: 1px solid rgba(56, 189, 248, 0.35) !important;
+    color: var(--blue-soft) !important;
+    font-size: 18px !important;
+    flex-shrink: 0 !important;
+    cursor: pointer !important;
+    pointer-events: auto !important;
+    touch-action: manipulation !important;
+    -webkit-tap-highlight-color: rgba(56, 189, 248, 0.25) !important;
   }
 
   .bar-send-btn {
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    flex-shrink: 0;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: 12px !important;
+    background: linear-gradient(135deg, #2563eb, #00c8e8) !important;
+    border: none !important;
+    color: #ffffff !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    flex-shrink: 0 !important;
+    cursor: pointer !important;
+    pointer-events: auto !important;
+    touch-action: manipulation !important;
+    box-shadow: 0 2px 10px rgba(0, 120, 235, 0.4) !important;
+    -webkit-tap-highlight-color: rgba(0, 200, 255, 0.35) !important;
   }
 
-  .bar-custom-rules-btn {
-    display: none;
+  /* ── 6. النوافذ والقوائم المنبثقة بالجوال ────────────────────────────── */
+  .hud-drawer-panel {
+    width: 88vw !important;
+    max-width: 320px !important;
   }
 
-  /* مشغل الصوت والوسائط على الموبايل */
+  .hud-modal-container {
+    width: 95vw !important;
+    max-height: 90dvh !important;
+    border-radius: 18px !important;
+  }
+
+  .modal-head {
+    padding: 12px 16px !important;
+  }
+
+  .modal-scroll-body {
+    padding: 14px 12px !important;
+  }
+
+  .voice-cards-grid {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+
+  /* مشغل الوسائط على الجوال */
   .hud-media-container {
-    bottom: 78px !important;
+    bottom: 84px !important;
     left: 8px !important;
     right: 8px !important;
     width: auto !important;
@@ -2841,11 +3559,29 @@ input:checked + .slider:before {
   .hud-media-card {
     width: 100% !important;
     max-width: 100% !important;
-    border-radius: 14px;
   }
 
   .hud-media-body {
     height: 210px !important;
+  }
+
+  /* زر النزول لآخر رسالة */
+  .btn-scroll-bottom {
+    bottom: 88px !important;
+    right: 14px !important;
+    width: 38px !important;
+    height: 38px !important;
+    font-size: 15px !important;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.7) !important;
+  }
+
+  /* كاميرا البث ومراقبة الرؤية على الجوال */
+  .hud-vision-pip {
+    bottom: 84px !important;
+    right: 8px !important;
+    left: 8px !important;
+    width: auto !important;
+    max-width: calc(100vw - 16px) !important;
   }
 }
 
@@ -2960,6 +3696,22 @@ input:checked + .slider:before {
   box-shadow: 0 0 12px rgba(0, 243, 255, 0.4);
 }
 
+.chat-img-error {
+  width: 100%;
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 80, 80, 0.8);
+  font-size: 13px;
+  font-weight: 600;
+  background: rgba(255, 0, 0, 0.06);
+  border-radius: 8px;
+  border: 1px dashed rgba(255, 80, 80, 0.3);
+  padding: 16px;
+  text-align: center;
+}
+
 /* ═════════════════════════════════════════════════════════════════════════════
    11. ELEVENLABS QUOTA & KEY MANAGER (إدارة مفتاح وحصة الصوت)
    ═════════════════════════════════════════════════════════════════════════════ */
@@ -3071,340 +3823,6 @@ input:checked + .slider:before {
   font-size: 11.5px;
   line-height: 1.5;
   color: #8b9bb4;
-}
-
-/* ═════════════════════════════════════════════════════════════════════════════
-   12. DEDICATED SMARTPHONE & MOBILE WEB INTERFACE (واجهة الهواتف الذكية المخصصة)
-   ═════════════════════════════════════════════════════════════════════════════ */
-@media screen and (max-width: 768px) {
-  /* 1. منع الارتجاج والتمرير العشوائي لكامل الشاشة */
-  html, body.jarvis-body {
-    height: 100%;
-    height: 100dvh;
-    overflow: hidden;
-    position: fixed;
-    width: 100%;
-    overscroll-behavior: none;
-    touch-action: pan-x pan-y;
-  }
-
-  /* إخفاء عناصر سطح المكتب المعقدة لتوفير طاقة الهاتف والمساحة */
-  .hud-side-panel,
-  .hud-panel-left,
-  .hud-panel-right,
-  .hud-circuit-svg,
-  #hud-circuit-svg,
-  #circuit-network-svg,
-  .hud-nodes-constellation,
-  .hud-subnode,
-  .sub-node-pod,
-  .win-controls,
-  .scanlines,
-  .topbar-center {
-    display: none !important;
-  }
-
-  /* 2. شريط الأوامر العلوي للهاتف */
-  .hud-topbar {
-    height: 50px;
-    padding: 0 10px;
-    background: rgba(2, 7, 18, 0.95);
-    backdrop-filter: blur(20px);
-    border-bottom: 1px solid rgba(0, 229, 255, 0.2);
-  }
-
-  .topbar-right {
-    gap: 6px;
-  }
-
-  .brand-pill {
-    padding: 4px 8px;
-    gap: 5px;
-  }
-
-  .brand-title {
-    font-size: 11.5px;
-    letter-spacing: 1px;
-  }
-
-  .brand-tag {
-    display: none;
-  }
-
-  .topbar-left {
-    gap: 5px;
-  }
-
-  .topbar-btn {
-    height: 32px;
-    padding: 0 8px;
-    font-size: 11px;
-    border-radius: 6px;
-  }
-
-  .topbar-btn .btn-label {
-    display: none; /* إبقاء الأيقونة فقط لتوفير العرض على الشاشات الصغيرة */
-  }
-
-  .topbar-btn.voice-select-btn .btn-label {
-    display: inline-block !important; /* إبقاء اسم الصوت نشطاً لسهولة معرفة الصوت المختار */
-    font-size: 10px;
-    max-width: 55px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* 3. نافذة العرض الرئيسية على الهاتف */
-  .hud-viewport {
-    height: calc(100% - 50px);
-    height: calc(100dvh - 50px);
-    padding: 0;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .hud-center-stage {
-    flex: 1;
-    width: 100%;
-    height: 100%;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    padding: 0;
-    overflow: hidden;
-  }
-
-  /* 4. مفاعل سمير الدائري (Orb) على الهواتف - هيدر ذكي وأنيق ومدمج */
-  .jarvis-reactor-orb {
-    width: 68px;
-    height: 68px;
-    margin: 8px auto 4px auto;
-    position: relative;
-    flex-shrink: 0;
-    transform: scale(0.75);
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-
-  .reactor-housing {
-    width: 100%;
-    height: 100%;
-  }
-
-  .reactor-glow-field {
-    inset: -10px;
-  }
-
-  .arc-core {
-    width: 32px;
-    height: 32px;
-  }
-
-  .core-symbol {
-    font-size: 13px;
-  }
-
-  .orb-state-indicator {
-    margin-top: 0px;
-    margin-bottom: 4px;
-    text-align: center;
-    flex-shrink: 0;
-  }
-
-  .orb-state-text {
-    font-size: 11px;
-    letter-spacing: 1px;
-  }
-
-  .orb-hint {
-    display: none; /* توفير المساحة الرأسية للشات */
-  }
-
-  /* 5. منطقة المحادثة وسجل الردود (Chat & Dialogue Area) */
-  .dialogue-dock {
-    flex: 1;
-    width: 100%;
-    max-width: 100%;
-    padding: 4px 10px calc(76px + env(safe-area-inset-bottom, 0px)) 10px;
-    margin: 0;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .dialogue-scroll-area {
-    width: 100%;
-    gap: 10px;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .dialogue-bubble.user-bubble {
-    max-width: 90%;
-    padding: 9px 12px;
-    font-size: 13.5px;
-    border-radius: 14px 14px 4px 14px;
-  }
-
-  .dialogue-bubble.assistant-bubble {
-    max-width: 98%;
-    padding: 11px 13px;
-    font-size: 14px;
-    border-radius: 14px 14px 14px 4px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
-  }
-
-  .bubble-content {
-    font-size: 13.5px;
-    line-height: 1.65;
-  }
-
-  .bubble-content img {
-    max-width: 100%;
-    border-radius: 8px;
-    margin: 6px 0;
-  }
-
-  .bubble-content pre {
-    max-width: 100%;
-    overflow-x: auto;
-    font-size: 12px;
-  }
-
-  /* زر العودة لأسفل الرسائل */
-  .btn-scroll-bottom {
-    bottom: 80px;
-    right: 12px;
-    width: 38px;
-    height: 38px;
-    font-size: 15px;
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.7);
-  }
-
-  .btn-clear-dialogue {
-    top: 6px;
-    left: 10px;
-    padding: 3px 8px;
-    font-size: 10px;
-  }
-
-  /* 6. الشريط السفلي المحكم واللمسي (Bottom Touch Action Bar) */
-  .hud-bottom-bar {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    width: 100%;
-    min-height: 60px;
-    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
-    background: rgba(3, 10, 26, 0.96);
-    backdrop-filter: blur(20px);
-    border-top: 1px solid rgba(0, 229, 255, 0.25);
-    z-index: 2000;
-  }
-
-  .bar-container {
-    width: 100%;
-    max-width: 100%;
-    border-radius: 25px;
-    padding: 3px 6px;
-    gap: 6px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.8), 0 0 10px rgba(0, 229, 255, 0.1);
-  }
-
-  .bar-mic-btn {
-    width: 42px;
-    height: 42px;
-    font-size: 18px;
-    flex-shrink: 0;
-  }
-
-  .bar-text-input {
-    font-size: 14px;
-    padding: 6px 6px;
-  }
-
-  .hud-provider-select {
-    font-size: 10px;
-    max-width: 55px;
-    padding: 2px 4px;
-  }
-
-  .bar-action-btn {
-    width: 32px;
-    height: 32px;
-    font-size: 14px;
-  }
-
-  .bar-send-btn {
-    width: 38px;
-    height: 38px;
-    font-size: 15px;
-    flex-shrink: 0;
-  }
-
-  .bar-attachments-preview {
-    width: 100%;
-    margin-bottom: 4px;
-    padding: 4px 8px;
-  }
-
-  /* 7. لوحة الإعدادات وقائمة السجل على الهواتف */
-  .hud-modal-overlay {
-    padding: 10px;
-  }
-
-  .modal-card {
-    width: 100% !important;
-    max-width: 100% !important;
-    max-height: 90dvh !important;
-    border-radius: 16px;
-    padding: 14px 12px;
-  }
-
-  .voice-cards-grid {
-    grid-template-columns: 1fr !important;
-    gap: 8px;
-  }
-
-  .voice-card {
-    padding: 10px 12px;
-    min-height: 52px;
-  }
-
-  .voice-card-name {
-    font-size: 13px;
-  }
-
-  .voice-card-desc {
-    font-size: 11px;
-  }
-
-  .drawer-container {
-    width: 88vw !important;
-    max-width: 340px !important;
-  }
-
-  .bar-screen-btn,
-  .bar-camera-btn,
-  .bar-attach-btn {
-    width: 34px !important;
-    height: 34px !important;
-    font-size: 15px !important;
-    flex-shrink: 0 !important;
-  }
-
-  .hud-vision-pip {
-    bottom: 78px !important;
-    right: 8px !important;
-    left: 8px !important;
-    width: auto !important;
-    max-width: calc(100vw - 16px) !important;
-  }
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════

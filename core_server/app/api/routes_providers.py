@@ -22,10 +22,13 @@ class SaveApiKeysRequest(BaseModel):
     groq_api_key: Optional[str] = None
     gemini_api_key: Optional[str] = None
     anthropic_api_key: Optional[str] = None
+    claude_api_key: Optional[str] = None
     openai_api_key: Optional[str] = None
     openai_base_url: Optional[str] = None
     qwen_api_key: Optional[str] = None
     qwen_base_url: Optional[str] = None
+    elevenlabs_api_key: Optional[str] = None
+    fish_audio_api_key: Optional[str] = None
     default_provider: Optional[str] = None
     claude_model: Optional[str] = None
     openai_model: Optional[str] = None
@@ -93,6 +96,57 @@ async def set_default_provider(req: SetDefaultProviderRequest):
     }
 
 
+@router.get("/keys")
+async def get_api_keys():
+    """الحصول على المفاتيح المسجلة (مع إخفاء جزئي للأمان) لتعبئة واجهة الإعدادات"""
+    def _mask(k: Optional[str]) -> str:
+        if not k or len(k) < 8:
+            return ""
+        return k[:6] + "..." + k[-4:]
+
+    return {
+        "status": "success",
+        "default_provider": settings.DEFAULT_AI_PROVIDER,
+        "keys": {
+            "gemini": {
+                "configured": bool(settings.GEMINI_API_KEY),
+                "key": settings.GEMINI_API_KEY or "",
+                "masked": _mask(settings.GEMINI_API_KEY),
+            },
+            "groq": {
+                "configured": bool(settings.GROQ_API_KEY),
+                "key": settings.GROQ_API_KEY or "",
+                "masked": _mask(settings.GROQ_API_KEY),
+            },
+            "claude": {
+                "configured": bool(settings.ANTHROPIC_API_KEY or settings.CLAUDE_API_KEY),
+                "key": settings.ANTHROPIC_API_KEY or settings.CLAUDE_API_KEY or "",
+                "masked": _mask(settings.ANTHROPIC_API_KEY or settings.CLAUDE_API_KEY),
+            },
+            "openai": {
+                "configured": bool(settings.OPENAI_API_KEY),
+                "key": settings.OPENAI_API_KEY or "",
+                "masked": _mask(settings.OPENAI_API_KEY),
+            },
+            "qwen": {
+                "configured": bool(settings.QWEN_API_KEY),
+                "key": settings.QWEN_API_KEY or "",
+                "masked": _mask(settings.QWEN_API_KEY),
+            },
+            "fish_audio": {
+                "configured": bool(settings.FISH_AUDIO_API_KEY),
+                "key": settings.FISH_AUDIO_API_KEY or "",
+                "masked": _mask(settings.FISH_AUDIO_API_KEY),
+            },
+            "elevenlabs": {
+                "configured": bool(settings.ELEVENLABS_API_KEY),
+                "key": settings.ELEVENLABS_API_KEY or "",
+                "masked": _mask(settings.ELEVENLABS_API_KEY),
+            },
+        }
+    }
+
+
 @router.post("/keys")
 async def save_api_keys(req: SaveApiKeysRequest):
     """حفظ وتحديث مفاتيح API لجميع المزودين وتطبيقها فورياً"""
@@ -108,12 +162,23 @@ async def save_api_keys(req: SaveApiKeysRequest):
         settings.GEMINI_API_KEY = key
         updates_for_env["GEMINI_API_KEY"] = key
 
-    if req.anthropic_api_key is not None:
-        key = req.anthropic_api_key.strip()
+    c_key = req.claude_api_key or req.anthropic_api_key
+    if c_key is not None:
+        key = c_key.strip()
         settings.ANTHROPIC_API_KEY = key
         settings.CLAUDE_API_KEY = key
         updates_for_env["ANTHROPIC_API_KEY"] = key
         updates_for_env["CLAUDE_API_KEY"] = key
+
+    if req.fish_audio_api_key is not None:
+        key = req.fish_audio_api_key.strip()
+        settings.FISH_AUDIO_API_KEY = key
+        updates_for_env["FISH_AUDIO_API_KEY"] = key
+
+    if req.elevenlabs_api_key is not None:
+        key = req.elevenlabs_api_key.strip()
+        settings.ELEVENLABS_API_KEY = key
+        updates_for_env["ELEVENLABS_API_KEY"] = key
 
     if req.openai_api_key is not None:
         key = req.openai_api_key.strip()
