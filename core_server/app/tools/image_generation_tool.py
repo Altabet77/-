@@ -184,12 +184,11 @@ def _detect_style_preset(prompt: str, requested_style: str = "photorealistic") -
     return requested_style or "digital art", fallback["tags"], bool(fallback["is_anime"])
 
 
-def _clean_and_save_image(image_bytes: bytes, filename: str) -> Optional[Path]:
+def _clean_and_save_image(image_bytes: bytes, filename: str, strip_watermark_bar: bool = False) -> Optional[Path]:
     """
-    معالجة الصورة وحفظها مع إزالة أي علامات مائية أو شعارات سفلية تماماً (Zero Watermark Guarantee)
+    معالجة الصورة وحفظها بدقة 1024x1024، مع قص الشريط السفلي فقط للمحركات التي تضيف شعاراً (مثل Pollinations)
     """
     try:
-        # رفض أي استجابة أصغر من 20 كيلوبايت لأنها بالتأكيد خطأ وليست رسمة حقيقية
         if len(image_bytes) < 20480:
             logger.warning("Rejected small image response (< 20KB)")
             return None
@@ -215,31 +214,26 @@ def _clean_and_save_image(image_bytes: bytes, filename: str) -> Optional[Path]:
             for px, py in sample_points:
                 try:
                     r, g, b = img_rgb.getpixel((px, py))[:3]
-                    # اللون الأصفر: r>200, g>165, b<130
                     if r > 200 and g > 165 and b < 130:
                         yellow_count += 1
                 except Exception:
                     pass
-            # إذا كان أكثر من 4 نقاط من 9 صفراء → بوستر خطأ
             if yellow_count >= 5:
                 logger.warning(f"Detected error/rate-limit banner image ({yellow_count}/9 yellow pixels), discarding!")
                 return None
         except Exception:
             pass
 
-        # إزالة الشريط السفلي الذي تضعه بعض السيرفرات (شعار pollinations وغيره)
-        crop_bottom = int(height * 0.94)
-        left = int((width - crop_bottom) / 2) if width > crop_bottom else 0
-        right = left + crop_bottom if width > crop_bottom else width
-        
-        cropped = img.crop((left, 0, right, crop_bottom))
-        
-        # إعادة التحجيم بدقة 1024x1024 فائقة النقاء
-        final_img = cropped.resize((1024, 1024), Image.Resampling.LANCZOS)
+        if strip_watermark_bar:
+            crop_bottom = int(height * 0.94)
+            left = int((width - crop_bottom) / 2) if width > crop_bottom else 0
+            right = left + crop_bottom if width > crop_bottom else width
+            img = img.crop((left, 0, right, crop_bottom))
 
+        final_img = img.convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS)
         file_path = IMAGES_DIR / filename
         final_img.save(file_path, "JPEG", quality=95, optimize=True)
-        logger.info(f"Image cleaned and saved without watermarks: {file_path}")
+        logger.info(f"Image saved cleanly ({final_img.size}): {file_path}")
         return file_path
     except Exception as e:
         logger.warning(f"Watermark removal processing fallback: {e}")
@@ -584,35 +578,190 @@ async def _try_generate_ai_horde(
     return None
 
 
+async def _try_generate_xai_grok(prompt: str) -> Optional[str]:
+    """توليد الصورة عبر محرك xAI Grok Image (Aurora / grok-2-image) عند توفر XAI_API_KEY."""
+    xai_key = (getattr(settings, "XAI_API_KEY", "") or "").strip()
+    if not xai_key:
+        return None
+    for model_name in (getattr(settings, "XAI_IMAGE_MODEL", "grok-2-image") or "grok-2-image", "grok-imagine-image"):
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                resp = await client.post(
+                    "https://api.x.ai/v1/images/generations",
+                    headers={"Authorization": f"Bearer {xai_key}", "Content-Type": "application/json"},
+                    json={"model": model_name, "prompt": prompt[:3900], "response_format": "b64_json"},
+                )
+                if resp.status_code == 200:
+                    data = resp.json().get("data", [])
+                    if data and data[0].get("b64_json"):
+                        img_bytes = base64.b64decode(data[0]["b64_json"])
+                        filename = f"samir_grok_{int(time.time() * 1000)}.jpg"
+                        saved = _clean_and_save_image(img_bytes, filename, strip_watermark_bar=False)
+                        if saved:
+                            logger.info(f"Generated image with xAI Grok ({model_name}): {saved}")
+                            return f"/static/generated/{filename}"
+                else:
+                    logger.debug(f"xAI Grok ({model_name}) returned {resp.status_code}: {resp.text[:140]}")
+        except Exception as e:
+            logger.debug(f"xAI Grok ({model_name}) error: {e}")
+    return None
+
+
+def _extract_gradio_file_url(sse_text: str, host: str) -> Optional[str]:
+    """استخراج رابط الصورة من مخرجات Gradio SSE."""
+    import json as _json
+    lines = [ln.strip() for ln in sse_text.splitlines() if ln.strip().startswith("data:")]
+    for ln in reversed(lines):
+        payload_str = ln[5:].strip()
+        if not payload_str or payload_str == "null":
+            continue
+        try:
+            parsed = _json.loads(payload_str)
+            if isinstance(parsed, list) and parsed:
+                item = parsed[0]
+                if isinstance(item, dict):
+                    if item.get("url"):
+                        return item["url"]
+                    if item.get("path"):
+                        return f"{host}/gradio_api/file={item['path']}"
+        except Exception:
+            continue
+    return None
+
+
+async def _try_generate_gradio_sd35(prompt: str, negative_prompt: str = "") -> Optional[str]:
+    """توليد صور عالية الدقة (1024x1024) مجاناً عبر محرك Stable Diffusion 3.5 Large Turbo."""
+    host = "https://stabilityai-stable-diffusion-3-5-large-turbo.hf.space"
+    neg_full = f"{negative_prompt}, watermark, signature, blurry, low quality, deformed, bad anatomy, extra fingers".strip(", ")
+    seed = random.randint(1, 2147483647)
+    payload = {
+        "data": [prompt[:1000], neg_full[:400], seed, False, 1024, 1024, 0.0, 4]
+    }
+    try:
+        async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
+            r_call = await client.post(f"{host}/gradio_api/call/infer", json=payload)
+            if r_call.status_code != 200:
+                return None
+            ev_id = r_call.json().get("event_id")
+            if not ev_id:
+                return None
+            r_sse = await client.get(f"{host}/gradio_api/call/infer/{ev_id}")
+            if r_sse.status_code != 200 or "event: complete" not in r_sse.text:
+                return None
+            img_url = _extract_gradio_file_url(r_sse.text, host)
+            if not img_url:
+                return None
+            r_img = await client.get(img_url)
+            if r_img.status_code == 200 and len(r_img.content) > 20480:
+                filename = f"samir_sd35_{int(time.time() * 1000)}.jpg"
+                saved = _clean_and_save_image(r_img.content, filename, strip_watermark_bar=False)
+                if saved:
+                    logger.info(f"Generated 1024x1024 image with SD 3.5 Large Turbo: {saved}")
+                    return f"/static/generated/{filename}"
+    except Exception as e:
+        logger.debug(f"SD 3.5 Large Turbo generation skipped: {e}")
+    return None
+
+
+async def _try_generate_gradio_flux(prompt: str) -> Optional[str]:
+    """توليد صور 1024x1024 مجاناً عبر محرك FLUX.1 Realtime HD."""
+    host = "https://kingnish-realtime-flux.hf.space"
+    seed = random.randint(1, 9999999)
+    payload = {"data": [prompt[:1000], seed, 1024, 1024]}
+    try:
+        async with httpx.AsyncClient(timeout=40.0, follow_redirects=True) as client:
+            r_call = await client.post(f"{host}/gradio_api/call/generate_image", json=payload)
+            if r_call.status_code != 200:
+                return None
+            ev_id = r_call.json().get("event_id")
+            if not ev_id:
+                return None
+            r_sse = await client.get(f"{host}/gradio_api/call/generate_image/{ev_id}")
+            if r_sse.status_code != 200 or "event: complete" not in r_sse.text:
+                return None
+            img_url = _extract_gradio_file_url(r_sse.text, host)
+            if not img_url:
+                return None
+            r_img = await client.get(img_url)
+            if r_img.status_code == 200 and len(r_img.content) > 20480:
+                filename = f"samir_flux_{int(time.time() * 1000)}.jpg"
+                saved = _clean_and_save_image(r_img.content, filename, strip_watermark_bar=False)
+                if saved:
+                    logger.info(f"Generated 1024x1024 image with FLUX.1 Realtime HD: {saved}")
+                    return f"/static/generated/{filename}"
+    except Exception as e:
+        logger.debug(f"FLUX.1 Realtime generation skipped: {e}")
+    return None
+
+
 async def tool_generate_image(
     prompt: str,
     style: str = "photorealistic",
-    model: str = "nano-banana"
+    model: str = "sd35"
 ) -> Dict[str, Any]:
     """
-    توليد ورسم وعرض الصور بالذكاء الاصطناعي بدقة عالية وبدون أي علامات مائية
-    مع دعم محركات Nano Banana و Qwen والذكاء الاصطناعي المباشر.
+    توليد ورسم وعرض الصور بالذكاء الاصطناعي بدقة عالية 1024x1024 وبدون أي علامات مائية
+    عبر xAI Grok (إن توفر المفتاح) و Stable Diffusion 3.5 Large Turbo و FLUX.1 HD و Google Gemini.
     """
     try:
         # 1. اكتشاف ستايل الأنمي أو الرسم بدقة + البحث عن تفاصيل الموضوع
         resolved_style, style_tags, _is_anime = _detect_style_preset(prompt, style)
         english_prompt, negative_prompt = await _enrich_prompt_with_qwen_or_gemini(prompt, resolved_style)
-        final_prompt = f"{english_prompt}, {style_tags}, no watermark, no text, no logo"
+        final_prompt = f"{english_prompt}, {style_tags}, masterpiece, high detail, clean composition"
 
-        # 2. المسار الأول: تجربة Google Nano Banana
+        # 2. المسار الأول: xAI Grok Image (Aurora / grok-2-image) عند توفر XAI_API_KEY
+        grok_url = await _try_generate_xai_grok(final_prompt)
+        if grok_url:
+            return {
+                "status": "success",
+                "engine": "xAI Grok Image (Aurora)",
+                "message": f"تم رسم الصورة باحترافية عبر محرك Grok بدون علامة مائية: {prompt}",
+                "image_url": grok_url,
+                "direct_url": grok_url,
+                "prompt": prompt,
+                "style": resolved_style,
+            }
+
+        # 3. المسار الثاني: Stable Diffusion 3.5 Large Turbo (مجاني 1024x1024 فائق الجودة)
+        sd35_url = await _try_generate_gradio_sd35(final_prompt, negative_prompt)
+        if sd35_url:
+            return {
+                "status": "success",
+                "engine": "Stable Diffusion 3.5 Large Turbo (HD)",
+                "message": f"تم رسم الصورة بدقة عالية 1024x1024 عبر محرك SD 3.5 Large Turbo: {prompt}",
+                "image_url": sd35_url,
+                "direct_url": sd35_url,
+                "prompt": prompt,
+                "style": resolved_style,
+            }
+
+        # 4. المسار الثالث: FLUX.1 Realtime HD (مجاني 1024x1024)
+        flux_hd_url = await _try_generate_gradio_flux(final_prompt)
+        if flux_hd_url:
+            return {
+                "status": "success",
+                "engine": "FLUX.1 Realtime Studio (HD)",
+                "message": f"تم رسم الصورة بدقة 1024x1024 عبر محرك FLUX.1 HD: {prompt}",
+                "image_url": flux_hd_url,
+                "direct_url": flux_hd_url,
+                "prompt": prompt,
+                "style": resolved_style,
+            }
+
+        # 5. المسار الرابع: Google Nano Banana / Gemini Image
         nano_banana_url = await _try_generate_nano_banana(final_prompt)
         if nano_banana_url:
             return {
                 "status": "success",
-                "engine": "Google Nano Banana (Gemini 2.5 Image)",
+                "engine": "Google Nano Banana (Gemini Image)",
                 "message": f"تم رسم وتوليد الصورة بنجاح عبر نانو بنانا بدون علامة مائية: {prompt}",
                 "image_url": nano_banana_url,
                 "direct_url": nano_banana_url,
                 "prompt": prompt,
-                "style": style,
+                "style": resolved_style,
             }
 
-        # 3. المسار الثاني: تجربة Qwen Wanx
+        # 6. المسار الخامس: Qwen Wanx / Local GPU
         qwen_url = await _try_generate_qwen_wanx(final_prompt)
         if qwen_url:
             return {
@@ -622,10 +771,9 @@ async def tool_generate_image(
                 "image_url": qwen_url,
                 "direct_url": qwen_url,
                 "prompt": prompt,
-                "style": style,
+                "style": resolved_style,
             }
 
-        # 4. المسار الثالث: فحص كروت الشاشة المحلية (Automatic1111 / ComfyUI)
         local_sd_url = await _try_generate_automatic1111(final_prompt)
         if local_sd_url:
             return {
@@ -635,62 +783,10 @@ async def tool_generate_image(
                 "image_url": local_sd_url,
                 "direct_url": local_sd_url,
                 "prompt": prompt,
-                "style": style,
+                "style": resolved_style,
             }
 
-        # 5. المسار الرابع: محرك الرسم الفائق مع التنظيف التلقائي للعلامة المائية (Flux ثم Turbo)
-        timestamp = int(time.time() * 1000)
-        seed = random.randint(1, 99999999)
-        filename = f"samir_art_{timestamp}.jpg"
-        encoded_prompt = urllib.parse.quote(final_prompt[:380])
-
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        }
-
-        # أ) تجربة Flux فائق الدقة (timeout 12s)
-        try:
-            flux_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?model=flux&width=1024&height=1024&nologo=true&seed={seed}"
-            logger.info(f"Generating AI image via Flux: '{prompt}'...")
-            async with httpx.AsyncClient(timeout=12.0, verify=False, follow_redirects=True, headers=headers) as client:
-                resp = await client.get(flux_url)
-                if resp.status_code == 200 and len(resp.content) > 20000:
-                    saved_path = _clean_and_save_image(resp.content, filename)
-                    if saved_path:
-                        return {
-                            "status": "success",
-                            "engine": "Samir AI Studio (Flux Pro)",
-                            "message": f"تم رسم وتوليد الصورة بنجاح وبدون أي علامة مائية: {prompt}",
-                            "image_url": f"/static/generated/{filename}",
-                            "direct_url": f"/static/generated/{filename}",
-                            "prompt": prompt,
-                            "style": style,
-                        }
-        except Exception as e:
-            logger.warning(f"Flux generation failed or rate limited: {e}")
-
-        # ب) تجربة Turbo الفوري فائق السرعة بدون قيود زمنية (timeout 8s)
-        try:
-            turbo_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?model=turbo&width=1024&height=1024&nologo=true&seed={seed}"
-            logger.info(f"Generating AI image via Turbo: '{prompt}'...")
-            async with httpx.AsyncClient(timeout=8.0, verify=False, follow_redirects=True, headers=headers) as client:
-                resp = await client.get(turbo_url)
-                if resp.status_code == 200 and len(resp.content) > 20000:
-                    saved_path = _clean_and_save_image(resp.content, filename)
-                    if saved_path:
-                        return {
-                            "status": "success",
-                            "engine": "Samir AI Studio (Turbo HD)",
-                            "message": f"تم رسم وتوليد الصورة بدقة فائقة وبدون أي علامة مائية: {prompt}",
-                            "image_url": f"/static/generated/{filename}",
-                            "direct_url": f"/static/generated/{filename}",
-                            "prompt": prompt,
-                            "style": style,
-                        }
-        except Exception as e:
-            logger.warning(f"Turbo generation failed: {e}")
-
-        # 6. المسار الخامس الاحتياطي: شبكة AI Horde الموزعة (مجاني فوري بدون قيود 45 ثانية)
+        # 7. المسار الاحتياطي: AI Horde SDXL ثم Pollinations
         horde_url = await _try_generate_ai_horde(final_prompt, negative_prompt)
         if horde_url:
             return {
@@ -700,8 +796,37 @@ async def tool_generate_image(
                 "image_url": horde_url,
                 "direct_url": horde_url,
                 "prompt": prompt,
-                "style": style,
+                "style": resolved_style,
             }
+
+        timestamp = int(time.time() * 1000)
+        seed = random.randint(1, 99999999)
+        filename = f"samir_art_{timestamp}.jpg"
+        encoded_prompt = urllib.parse.quote(final_prompt[:380])
+
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        }
+
+        for p_model, p_label in (("flux", "Flux Pro"), ("turbo", "Turbo HD")):
+            try:
+                p_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?model={p_model}&width=1024&height=1024&nologo=true&seed={seed}"
+                async with httpx.AsyncClient(timeout=12.0, verify=False, follow_redirects=True, headers=headers) as client:
+                    resp = await client.get(p_url)
+                    if resp.status_code == 200 and len(resp.content) > 20000:
+                        saved_path = _clean_and_save_image(resp.content, filename, strip_watermark_bar=True)
+                        if saved_path:
+                            return {
+                                "status": "success",
+                                "engine": f"Samir Fallback Studio ({p_label})",
+                                "message": f"تم رسم وتوليد الصورة بنجاح: {prompt}",
+                                "image_url": f"/static/generated/{filename}",
+                                "direct_url": f"/static/generated/{filename}",
+                                "prompt": prompt,
+                                "style": resolved_style,
+                            }
+            except Exception as e:
+                logger.warning(f"Pollinations {p_model} fallback failed: {e}")
 
         return {
             "status": "error",

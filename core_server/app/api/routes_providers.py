@@ -29,6 +29,7 @@ class SaveApiKeysRequest(BaseModel):
     qwen_base_url: Optional[str] = None
     elevenlabs_api_key: Optional[str] = None
     fish_audio_api_key: Optional[str] = None
+    xai_api_key: Optional[str] = None
     default_provider: Optional[str] = None
     claude_model: Optional[str] = None
     openai_model: Optional[str] = None
@@ -133,6 +134,11 @@ async def get_api_keys():
                 "key": settings.QWEN_API_KEY or "",
                 "masked": _mask(settings.QWEN_API_KEY),
             },
+            "xai": {
+                "configured": bool(settings.XAI_API_KEY),
+                "key": settings.XAI_API_KEY or "",
+                "masked": _mask(settings.XAI_API_KEY),
+            },
             "fish_audio": {
                 "configured": bool(settings.FISH_AUDIO_API_KEY),
                 "key": settings.FISH_AUDIO_API_KEY or "",
@@ -169,6 +175,11 @@ async def save_api_keys(req: SaveApiKeysRequest):
         settings.CLAUDE_API_KEY = key
         updates_for_env["ANTHROPIC_API_KEY"] = key
         updates_for_env["CLAUDE_API_KEY"] = key
+
+    if req.xai_api_key is not None:
+        key = req.xai_api_key.strip()
+        settings.XAI_API_KEY = key
+        updates_for_env["XAI_API_KEY"] = key
 
     if req.fish_audio_api_key is not None:
         key = req.fish_audio_api_key.strip()

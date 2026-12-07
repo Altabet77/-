@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     QWEN_BASE_URL: str = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
     QWEN_MODEL: str = "qwen2.5-72b-instruct"
 
+    # xAI Grok (Aurora / Grok Image Generation)
+    XAI_API_KEY: str = ""
+    XAI_IMAGE_MODEL: str = "grok-2-image"
+
     OLLAMA_BASE_URL: str = "http://localhost:11434"
 
     # DuckDuckGo AI (duck.ai) — مجاني بدون مفتاح API
