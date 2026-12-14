@@ -994,7 +994,7 @@ async function playNextAudioInQueue() {
         if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio) {
           startRecording();
         }
-      }, 350);
+      }, 150);
       return;
     }
     // ── إعادة تشغيل الاستماع (Wake Word) بعد انتهاء كلام سمير ────────────
@@ -1002,7 +1002,7 @@ async function playNextAudioInQueue() {
       if (window.WakeWordEngine && !state.isRecording) {
         WakeWordEngine.resumeListening();
       }
-    }, 600);
+    }, 300);
     return;
   }
 
@@ -1026,7 +1026,10 @@ async function playNextAudioInQueue() {
       source.buffer = audioBuffer;
 
       source.connect(state.analyser);
-      state.analyser.connect(state.audioContext.destination);
+      if (!state._analyserConnected) {
+        state.analyser.connect(state.audioContext.destination);
+        state._analyserConnected = true;
+      }
 
       state.currentAudioSource = source;
       source.onended = () => {
@@ -1143,9 +1146,9 @@ async function startRecording() {
 
     // ── VAD: Silence Detection ─────────────────────────────────────────────
     // الصمت لـ 1.5 ثانية (أو 1.15 في وضع المكالمة) → يوقف التسجيل ويرسل تلقائياً
-    const SILENCE_MS    = state.callModeActive ? 1150 : 1500;
+    const SILENCE_MS    = state.callModeActive ? 750 : 950;
     const SILENCE_LEVEL = 1.4;     // عتبة الصوت الحساسة والواقعية للميكروفونات (RMS)
-    const MIN_SPEECH_MS = 220;     // أقل مدة كلام مقبولة قبل تفعيل VAD
+    const MIN_SPEECH_MS = 200;     // أقل مدة كلام مقبولة قبل تفعيل VAD
 
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;

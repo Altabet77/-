@@ -86,18 +86,20 @@ session_device_ids: Dict[str, str] = {}  # session_id -> device_id
 
 
 async def _send_tts_streaming(websocket: WebSocket, text: str, voice: Optional[str] = None):
-    """توليد وبث الصوت جملةً جملةً لأقل تأخر ممكن (Streaming TTS)"""
+    """بث وتوليد الصوت على التوازي (Prefetch) لأقل تأخر ممكن بين الجمل."""
     try:
         await websocket.send_json({"type": "state", "state": "speaking"})
 
-        # الحفاظ على وحدة السياق والتنغيم: النصوص القصيرة والمتوسطة تُرسل كوحدة متماسكة،
-        # والنصوص الطويلة تُجمع عند نهايات الجمل الحقيقية (أول مقطع سريع >= 60 حرفاً ثم ~200 حرف)
         import re
         clean_full = text.strip()
-        if len(clean_full) <= 220:
+        if len(clean_full) <= 85:
             sentences = [clean_full] if clean_full else []
         else:
             raw_sentences = re.split(r'(?<=[.!?؟\n])\s+', clean_full)
+            # إذا كانت الجملة الأولى طويلة جداً (> 110)، نقسمها عند أول فاصلة مريحة للبدء الفوري
+            if len(raw_sentences) == 1 and len(raw_sentences[0]) > 110:
+                raw_sentences = re.split(r'(?<=[،,])\s+', clean_full, maxsplit=1)
+
             sentences = []
             buf = ""
             for s in raw_sentences:
@@ -105,23 +107,27 @@ async def _send_tts_streaming(websocket: WebSocket, text: str, voice: Optional[s
                 if not s:
                     continue
                 buf = f"{buf} {s}".strip() if buf else s
-                threshold = 60 if not sentences else 200
+                # أول مقطع سريع (>= 22 حرفاً) ليبدأ الكلام فوراً، والباقي مقاطع متماسكة (~170 حرف)
+                threshold = 22 if not sentences else 170
                 if len(buf) >= threshold:
                     sentences.append(buf)
                     buf = ""
             if buf:
-                if sentences and len(buf) < 45:
+                if sentences and len(buf) < 25:
                     sentences[-1] = f"{sentences[-1]} {buf}"
                 else:
                     sentences.append(buf)
             if not sentences:
                 sentences = [clean_full]
 
-        for sentence in sentences:
-            if not sentence:
-                continue
+        # إطلاق توليد جميع المقاطع بالتوازي (Prefetch) حتى لا ينتظر المستمع بين مقطع وآخر
+        tasks = [
+            asyncio.create_task(tts_service.generate_speech_bytes(s, voice=voice))
+            for s in sentences if s
+        ]
+        for sentence, task in zip([s for s in sentences if s], tasks):
             try:
-                audio_bytes = await tts_service.generate_speech_bytes(sentence, voice=voice)
+                audio_bytes = await task
                 if audio_bytes:
                     audio_b64 = base64.b64encode(audio_bytes).decode("utf-8")
                     await websocket.send_json({
@@ -129,8 +135,6 @@ async def _send_tts_streaming(websocket: WebSocket, text: str, voice: Optional[s
                         "audio": audio_b64,
                         "text_chunk": sentence,
                     })
-                    # تأخير صغير بين الجمل لتجنب التشابك
-                    await asyncio.sleep(0.05)
             except Exception as chunk_err:
                 logger.warning(f"TTS chunk error for sentence: {chunk_err}")
                 continue
@@ -273,19 +277,7 @@ async def _process_text(websocket: WebSocket, user_text: str, session_id: str, a
     cur_user_id = user_info.get("id") if user_info else None
     cur_dev_id = session_device_ids.get(session_id, "")
 
-    await memory_manager.record_interaction(
-        session_id=session_id,
-        user_text=user_text,
-        assistant_text=final_reply,
-        provider=ai_resp.get("provider"),
-        model=ai_resp.get("model"),
-        routing_reason=ai_resp.get("routing_reason"),
-        tool_calls=tool_calls,
-        device_id=cur_dev_id,
-        user_id=cur_user_id,
-    )
-
-    # إرسال الرد النصي كاملاً فوراً (قبل الصوت)
+    # إرسال الرد النصي فوراً قبل الحفظ في القاعدة لتسريع استجابة الواجهة وبداية الصوت
     await websocket.send_json({"type": "progress", "percent": 90 if send_tts else 100, "label": "جاري تجهيز الصوت..." if send_tts else "اكتمل التنفيذ"})
     await websocket.send_json({
         "type": "response_text",
@@ -297,9 +289,28 @@ async def _process_text(websocket: WebSocket, user_text: str, session_id: str, a
         "tool_results": ai_resp.get("tool_results", []),
     })
 
+    # حفظ المحادثة في الخلفية بدون تأخير بدء النطق
+    async def _bg_persist():
+        try:
+            await memory_manager.record_interaction(
+                session_id=session_id,
+                user_text=user_text,
+                assistant_text=final_reply,
+                provider=ai_resp.get("provider"),
+                model=ai_resp.get("model"),
+                routing_reason=ai_resp.get("routing_reason"),
+                tool_calls=tool_calls,
+                device_id=cur_dev_id,
+                user_id=cur_user_id,
+            )
+        except Exception as _rec_err:
+            logger.debug(f"Background record_interaction skipped: {_rec_err}")
+
+    asyncio.create_task(_bg_persist())
+
     # بث الصوت فقط إذا كان وضع الصوت مفعلاً
     if send_tts:
-        if len(final_reply) > 150:
+        if len(final_reply) > 85:
             await _send_tts_streaming(websocket, final_reply, voice=voice)
         else:
             await _send_tts_and_idle(websocket, final_reply, voice=voice)

@@ -867,11 +867,19 @@ class TTSService:
             "reference_id": reference_id,
             "format": "mp3",
             "normalize": True,
+            "latency": "balanced",
+            "chunk_length": 150,
             "temperature": 0.35,
             "top_p": 0.5,
             "repetition_penalty": 1.1,
             "prosody": {"speed": 0.98, "volume": 0},
         }
+        # إعادة استخدام اتصال HTTP (Keep-Alive) لتفادي زمن المصافحة في كل جملة
+        client = getattr(self, "_fish_http_client", None)
+        if client is None or client.is_closed:
+            client = httpx.AsyncClient(timeout=20.0)
+            self._fish_http_client = client
+
         models_to_try = [model_name] if model_name == "s2.1-pro-free" else [model_name, "s2.1-pro-free"]
         for m in models_to_try:
             headers = {
@@ -880,16 +888,15 @@ class TTSService:
                 "model": m,
             }
             try:
-                async with httpx.AsyncClient(timeout=25.0) as client:
-                    resp = await client.post(url, headers=headers, json=payload)
-                    if resp.status_code == 200 and resp.content:
-                        logger.info(
-                            f"Fish Audio TTS ({m}/{reference_id[:8]}) generated {len(resp.content)} MP3 bytes."
-                        )
-                        return resp.content
-                    logger.warning(
-                        f"Fish Audio TTS ({m}/{reference_id[:8]}) returned {resp.status_code}: {resp.text[:160]}"
+                resp = await client.post(url, headers=headers, json=payload)
+                if resp.status_code == 200 and resp.content:
+                    logger.info(
+                        f"Fish Audio TTS ({m}/{reference_id[:8]}) generated {len(resp.content)} MP3 bytes."
                     )
+                    return resp.content
+                logger.warning(
+                    f"Fish Audio TTS ({m}/{reference_id[:8]}) returned {resp.status_code}: {resp.text[:160]}"
+                )
             except Exception as e:
                 logger.warning(f"Fish Audio TTS ({m}) error: {e}")
         return b""

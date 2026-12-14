@@ -246,10 +246,10 @@ _ROUTING_MAP: Dict[str, List[str]] = {
     "arabic_complex":   ["qwen", "gemini", "claude", "groq", "openai", "duckai"],
     "creative":         ["qwen", "gemini", "claude", "openai", "groq", "duckai"],
     "deep_analysis":    ["qwen", "gemini", "claude", "openai", "groq", "duckai"],
-    "fast_chat":        ["gemini", "qwen", "groq", "duckai", "claude", "openai"],
+    "fast_chat":        ["groq", "gemini", "qwen", "duckai", "claude", "openai"],
     # التحكم بالنظام وفتح التطبيقات: Gemini و Qwen أولاً
     "system_control":   ["gemini", "qwen", "claude", "groq", "openai"],
-    "general":          ["gemini", "qwen", "groq", "claude", "duckai", "openai"],
+    "general":          ["groq", "gemini", "qwen", "duckai", "claude", "openai"],
 }
 
 _MODEL_LABELS: Dict[str, str] = {
@@ -719,13 +719,6 @@ class AIOrchestrator:
                 f"| conf={task_info['confidence']:.2f} | {routing_reason}"
             )
 
-        messages = await self._build_messages(user_text, chat_history, memory_facts, attachments=attachments)
-
-        all_tool_calls_executed = []
-        needs_confirmation: Optional[Dict] = None
-        reply_text = ""
-        response: Dict[str, Any] = {}
-
         # تقليل حجم التوكنز للمحادثات العامة والسريعة البسيطة التي لا تحتاج أدوات
         _action_hints = (
             "افتح", "شغل", "ارسم", "عدّل", "عدل", "صورة", "ابحث", "شوف", "اقرأ",
@@ -733,10 +726,20 @@ class AIOrchestrator:
             "open", "run", "draw", "edit", "search", "youtube", "spotify", "http",
         )
         needs_tools_hint = any(h in user_text.lower() for h in _action_hints)
-        if has_visual_media or (task_info.get("type") in ("fast_chat", "general") and not needs_tools_hint):
+        if task_info.get("type") in ("fast_chat", "general") and not needs_tools_hint:
+            chat_history = chat_history[-4:]
+            use_tools = None
+        elif has_visual_media:
             use_tools = None
         else:
             use_tools = available_tools
+
+        messages = await self._build_messages(user_text, chat_history, memory_facts, attachments=attachments)
+
+        all_tool_calls_executed = []
+        needs_confirmation: Optional[Dict] = None
+        reply_text = ""
+        response: Dict[str, Any] = {}
 
         for iteration in range(self.MAX_TOOL_ITERATIONS):
             logger.info(
