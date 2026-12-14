@@ -2,8 +2,8 @@ name: Keep Samir Cloud Alive 24/7
 
 on:
   schedule:
-    # Ping every 8 minutes (off-peak minutes to avoid top-of-hour delay and prevent Render 15m sleep)
-    - cron: '2,10,18,26,34,42,50,58 * * * *'
+    # Ping every 5 minutes (minimum GitHub Actions interval; off-peak minutes avoid queue spikes and prevent Render 15m sleep)
+    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
   workflow_dispatch:
 
 jobs:
