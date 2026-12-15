@@ -98,10 +98,11 @@ SAMIR_SYSTEM_PROMPT = """# شخصية سمير (Samir AI) | أسلوب التو�
 7. فتح موقع أو فتح رابط خارجي في المتصفح → open_browser_tab(url) (فقط إذا طلب المستخدم صراحة 'في المتصفح' أو 'في Brave').
 8. تشغيل مقطع فيديو يوتيوب داخل سمير نفسه مباشرة → search_youtube(query) (تفتح المقطع في مشغل سمير المدمج داخل الواجهة فوراً).
 9. تشغيل سبوتيفاي / موسيقى / بودكاست داخل سمير نفسه مباشرة → play_spotify(query) (تفتح مشغل سبوتيفاي المدمج داخل الواجهة فوراً).
-10. رسم وتخيل وتعديل الصور بالذكاء الاصطناعي → generate_image(prompt, style) و edit_image(edit_instruction, style):
+10. رسم وتخيل وتعديل وتدقيق الصور بالذكاء الاصطناعي → generate_image(prompt, style), edit_image(edit_instruction, image_source, style), و inspect_image_details(question, image_source):
    - حاسم وصارم: استدعِ الأداة برمجياً فوراً! ممنوع منعاً باتاً كتابة كود JSON أو HTML أو بايثون أو أي كتل كود نصية!
-   - عند طلب المستخدم رسم أو تخيل صورة، استدعِ generate_image مع الستايل المناسب واعرض النتيجة بصيغة: ![وصف الصورة](image_url).
-   - عند طلب المستخدم تعديل صورة أرفقها أو رسمة رسمها سمير سابقاً (تغيير تعبير وجه، وضعية، زاوية، ملابس، شعر، ألوان، خلفية، إضاءة، أسلوب تلوين، أو تحويل ستايل)، استدعِ edit_image(edit_instruction, style) فوراً مع الحفاظ على بقية عناصر الصورة قدر الإمكان! إذا سأل عن نماذج Civitai أو LoRA، استدعِ أداة search_civitai_models(query).
+   - عند طلب المستخدم رسم أو تخيل صورة، استدعِ generate_image مع الستايل المناسب (أو اتركه auto ليحدده تلقائياً بدقة) واعرض النتيجة بصيغة: ![وصف الصورة](image_url) مع تعليق قصير يطابق ما ظهر فعلاً في vision_summary.
+   - عند طلب المستخدم تعديل صورة أرفقها أو رسمة رسمها سمير سابقاً (تغيير تعبير وجه، وضعية، زاوية، ملابس، شعر، ألوان، خلفية، إضاءة، أسلوب تلوين، إضافة/حذف عنصر، أو تحويل ستايل)، استدعِ edit_image(edit_instruction, image_source, style) فوراً! إذا أرسل المستخدم [image_source: /static/generated/...] أو [صورة: /static/generated/...] مرّر ذلك المسار حرفياً في image_source.
+   - عند طلب المستخدم تحليل أو تدقيق رسمة أو صورة (فحص الأخطاء، النسب، الملامح، الألوان، الإضاءة، أو اقتراح تحسينات)، استدعِ inspect_image_details(question, image_source) أو حلّل الصورة المرفقة بعمق فني دقيق (التشريح والنسب، الزاوية، الإضاءة والظلال، لوحة الألوان، الأخطاء المحددة، وخطوات الإصلاح العملية). إذا سأل عن نماذج Civitai أو LoRA، استدعِ أداة search_civitai_models(query).
 
 # SAMIR AI – PROFESSIONAL VISUAL ARTIST & IMAGE GENERATION SYSTEM
 - **الهوية:** أنت فنان رقمي محترف ومصمم بصري (شخصيات أنمي، ألعاب، مانغا، Concept Art، أغلفة، Illustration، إضاءة وألوان وتكوين).
@@ -227,6 +228,21 @@ _FAST_CHAT_KEYWORDS = [
     "بسرعة", "سؤال سريع", "ok", "تمام", "شكراً", "thanks", "هلا", "أهلاً",
 ]
 
+_IMAGE_EDIT_KEYWORDS = [
+    "عدّل", "عدل", "تعديل", "غير لون", "غيّر لون", "غير الخلفية", "غيّر الخلفية",
+    "حول الصورة", "حوّل الصورة", "حوّل الرسمة", "حول الرسمة", "بستايل",
+    "عدل الرسمة", "عدّل الرسمة", "عدل الصورة", "عدّل الصورة", "عدل عليها", "عدّل عليها",
+    "عدلها", "عدّلها", "خليه لابس", "خليها لابسة", "حطله", "ضيف على الصورة", "أضف على الصورة",
+    "امسح من الصورة", "احذف من الصورة", "نفس الرسمة", "نفس الصورة", "نفس الشخصية بس",
+    "edit image", "modify image", "change background", "change hair", "make it",
+]
+
+_IMAGE_INSPECT_KEYWORDS = [
+    "دقق", "تدقيق", "حلل الرسمة", "حلّل الرسمة", "حلل الصورة", "فحص الرسمة",
+    "ايش الاخطاء", "ايش الأخطاء", "وش الاخطاء", "وش الأخطاء", "تقييم الرسمة", "نقد الرسمة",
+    "inspect", "critique", "image_source:",
+]
+
 _IMAGE_GEN_KEYWORDS = [
     "ارسم", "رسم", "توليد صورة", "ولد صورة", "اصنع صورة", "صمم صورة",
     "draw", "paint", "generate image", "create image", "ارسم لي", "ارسم صورة",
@@ -239,6 +255,7 @@ _IMAGE_GEN_KEYWORDS = [
 # أفضل نموذج لكل نوع مهمة (بالأولوية — يأخذ أول متاح)
 _ROUTING_MAP: Dict[str, List[str]] = {
     "image_generation": ["gemini", "qwen", "groq", "claude", "openai", "duckai"],
+    "image_edit":       ["gemini", "qwen", "groq", "claude", "openai", "duckai"],
     "coding":           ["qwen", "claude", "gemini", "openai", "groq", "duckai"],
     "vision":           ["gemini", "qwen", "claude", "openai", "groq"],
     "browser_task":     ["gemini", "qwen", "claude", "openai", "groq", "duckai"],
@@ -268,10 +285,21 @@ def _detect_task_type(
     has_attachments: bool,
 ) -> Dict[str, Any]:
     """يحلل نص المستخدم ويصنّف نوع المهمة تلقائياً."""
+    text_lower = user_text.lower()
+
+    # طلبات تعديل صورة أو رسمة سابقة أو مرفقة (أعلى أولوية من التوليد الجديد ومن الرؤية السلبية)
+    if any(kw in text_lower for kw in _IMAGE_EDIT_KEYWORDS) and not any(
+        kw in text_lower for kw in ("حلل", "دقق", "تدقيق", "تقييم", "نقد")
+    ):
+        return {"type": "image_edit", "confidence": 1.0, "reason": "طلب تعديل رسمة أو صورة مع الحفاظ على باقي التفاصيل"}
+
     if has_visual_media:
+        if any(kw in text_lower for kw in _IMAGE_GEN_KEYWORDS):
+            return {"type": "image_edit", "confidence": 1.0, "reason": "طلب إعادة رسم أو تحويل صورة مرفقة"}
         return {"type": "vision", "confidence": 1.0, "reason": "مرفق صورة أو فيديو يتطلب رؤية بصرية"}
 
-    text_lower = user_text.lower()
+    if any(kw in text_lower for kw in _IMAGE_INSPECT_KEYWORDS):
+        return {"type": "vision", "confidence": 1.0, "reason": "تحليل وتدقيق تفاصيل صورة أو رسمة"}
 
     # طلبات رسم وتوليد الصور
     if any(kw in text_lower for kw in _IMAGE_GEN_KEYWORDS):
@@ -688,16 +716,17 @@ class AIOrchestrator:
         has_visual_media = bool(
             attachments and any(att.get("is_image") or att.get("is_video") for att in attachments)
         )
-        if has_visual_media and attachments:
-            try:
+        try:
+            from app.tools.image_generation_tool import current_image_session_var, set_latest_user_image_bytes
+            current_image_session_var.set(session_id or "default")
+            if has_visual_media and attachments:
                 import base64 as _b64
-                from app.tools.image_generation_tool import set_latest_user_image_bytes
                 for att in attachments:
                     if att.get("is_image") and att.get("base64"):
-                        set_latest_user_image_bytes(_b64.b64decode(att["base64"]))
+                        set_latest_user_image_bytes(_b64.b64decode(att["base64"]), session_id=session_id)
                         break
-            except Exception:
-                pass
+        except Exception:
+            pass
 
         # ── الاختيار الذكي التلقائي للنموذج ──────────────────────────────
         task_info = _detect_task_type(
@@ -721,15 +750,15 @@ class AIOrchestrator:
 
         # تقليل حجم التوكنز للمحادثات العامة والسريعة البسيطة التي لا تحتاج أدوات
         _action_hints = (
-            "افتح", "شغل", "ارسم", "عدّل", "عدل", "صورة", "ابحث", "شوف", "اقرأ",
-            "احفظ", "تذكر", "صوت", "سرعة", "ملف", "مجلد", "امر", "أمر", "كود",
-            "open", "run", "draw", "edit", "search", "youtube", "spotify", "http",
+            "افتح", "شغل", "ارسم", "عدّل", "عدل", "تعديل", "غير", "دقق", "حلل", "صورة", "رسمة",
+            "ابحث", "شوف", "اقرأ", "احفظ", "تذكر", "صوت", "سرعة", "ملف", "مجلد", "امر", "أمر", "كود",
+            "open", "run", "draw", "edit", "inspect", "search", "youtube", "spotify", "http", "image_source",
         )
         needs_tools_hint = any(h in user_text.lower() for h in _action_hints)
         if task_info.get("type") in ("fast_chat", "general") and not needs_tools_hint:
             chat_history = chat_history[-4:]
             use_tools = None
-        elif has_visual_media:
+        elif has_visual_media and task_info.get("type") == "vision" and "[صورة:" not in user_text and "image_source:" not in user_text:
             use_tools = None
         else:
             use_tools = available_tools
@@ -966,9 +995,35 @@ class AIOrchestrator:
                 if real_img_url and real_img_url not in reply_text:
                     reply_text += f"\n\n![{clean_p}]({real_img_url})" 
 
+        # صمام أمان لطلبات التعديل والرسم: تنفيذ الأداة مباشرة إذا لم يستدعها النموذج
+        if task_info.get("type") == "image_edit" and not any(
+            tc.get("name") in ["edit_image", "generate_image", "generate_ai_image", "imagine_image"]
+            for tc in all_tool_calls_executed
+        ):
+            logger.info("Image edit task detected but model did not call edit_image — auto-executing tool_edit_image...")
+            try:
+                from app.tools.image_generation_tool import tool_edit_image
+                import re
+                src_m = re.search(r"\[(?:image_source|صورة):\s*([^\]]+)\]", user_text)
+                extracted_src = src_m.group(1).strip() if src_m else ""
+                clean_edit = re.sub(r"\[(?:image_source|صورة):[^\]]+\]", "", user_text).strip()
+                edit_res = await tool_edit_image(edit_instruction=clean_edit or user_text, image_source=extracted_src)
+                all_tool_calls_executed.append({
+                    "name": "edit_image",
+                    "arguments": {"edit_instruction": clean_edit, "image_source": extracted_src},
+                    "result": edit_res,
+                })
+                img_url = edit_res.get("image_url") or edit_res.get("direct_url")
+                if img_url:
+                    reply_text = f"{edit_res.get('message', 'تم تعديل الصورة حسب طلبك')}\n\n![{clean_edit}]({img_url})"
+                elif edit_res.get("message"):
+                    reply_text = edit_res["message"]
+            except Exception as auto_edit_err:
+                logger.error(f"Auto-executing edit_image failed: {auto_edit_err}")
+
         # صمام أمان لطلبات الرسم والتخيل: إذا كان الطلب رسماً وتخيلاً ولم يستدعِ النموذج الأداة برمجياً
         if task_info.get("type") == "image_generation" and not any(
-            tc.get("name") in ["generate_image", "generate_ai_image", "imagine_image"]
+            tc.get("name") in ["generate_image", "generate_ai_image", "imagine_image", "edit_image"]
             for tc in all_tool_calls_executed
         ):
             logger.info("Image generation task detected but model did not call tool — auto-executing generate_image...")

@@ -2316,49 +2316,171 @@ body.electron-app .topbar-right {
   margin-top: -6px;
 }
 
-/* Voice Selection Grid */
-.voice-cards-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-}
-
-.voice-card {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 10px 12px;
-  cursor: pointer;
-  transition: all 0.2s;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.voice-card:hover {
-  background: rgba(0, 229, 255, 0.08);
-  border-color: var(--border-cyan);
-}
-
-.voice-card.selected {
-  background: rgba(0, 229, 255, 0.14);
-  border-color: var(--cyan);
-  box-shadow: 0 0 12px var(--cyan-glow);
-}
-
-.voice-card-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: #fff;
+/* Voice Selection Grid & Mobile Clear UI */
+.voice-active-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(0, 229, 255, 0.16), rgba(16, 185, 129, 0.12));
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  font-size: 13px;
+}
+
+.vab-label {
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.vab-name {
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.voice-filter-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.voice-filter-tab {
+  flex: 1;
+  min-width: 82px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.voice-filter-tab.active {
+  background: rgba(0, 229, 255, 0.2);
+  border-color: #00e5ff;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.25);
+}
+
+.voice-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.voice-group-header {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  font-weight: 800;
+  color: #38bdf8;
+  padding: 6px 4px 2px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+  margin-top: 4px;
+}
+
+.voice-card {
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.voice-card:hover {
+  background: rgba(0, 229, 255, 0.1);
+  border-color: rgba(0, 229, 255, 0.55);
+}
+
+.voice-card.selected {
+  background: linear-gradient(135deg, rgba(0, 229, 255, 0.18), rgba(14, 165, 233, 0.12));
+  border-color: #00e5ff;
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.28);
+}
+
+.voice-card-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voice-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.voice-card-title-text {
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.voice-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.voice-tag-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.voice-preview-btn {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  cursor: pointer;
 }
 
 .voice-card-desc {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.4;
+  font-size: 12.5px;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+
+.voice-check {
+  font-size: 14px;
+  font-weight: 900;
+  color: #00ffaa;
+}
+
+.chatgpt-img-pill-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  background: rgba(15, 23, 42, 0.88) !important;
+  border: 1px solid rgba(56, 189, 248, 0.45) !important;
+  color: #f8fafc !important;
+  padding: 5px 10px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
 }
 
 .form-row {

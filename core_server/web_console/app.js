@@ -1325,10 +1325,18 @@ function handleSendText(forcedText, options = {}) {
   state.pendingAttachments = [];
   renderAttachmentChips();
 
+  let outboundText = text;
+  if (state.pendingEditImageSource) {
+    if (!outboundText.includes(state.pendingEditImageSource)) {
+      outboundText = `${outboundText} [image_source: ${state.pendingEditImageSource}]`;
+    }
+    state.pendingEditImageSource = null;
+  }
+
   // Try WebSocket first; if not ready fall back to HTTP POST (important for mobile)
   const wsSent = wsSend({
     type: 'text_input',
-    text: text,
+    text: outboundText,
     provider: effectiveProvider,
     attachments: attachments || undefined,
     voice: state.activeVoiceId,
@@ -1337,7 +1345,7 @@ function handleSendText(forcedText, options = {}) {
 
   if (!wsSent) {
     // WebSocket not connected — reliable HTTP fallback
-    _httpSendText(text, effectiveProvider, attachments);
+    _httpSendText(outboundText, effectiveProvider, attachments);
   }
 
   // Only refocus on desktop (mobile keyboard stays open naturally)
@@ -1524,6 +1532,23 @@ window.downloadImageFile = async function(url, filename) {
   }
 };
 
+window.requestImageEdit = function(imageUrl) {
+  state.pendingEditImageSource = imageUrl;
+  if (DOM.textInput) {
+    DOM.textInput.value = 'عدّل هذه الصورة: ';
+    DOM.textInput.focus();
+    const len = DOM.textInput.value.length;
+    try { DOM.textInput.setSelectionRange(len, len); } catch (e) {}
+  }
+  showToast('✏️ اكتب التعديل المطلوب على الصورة وسيتم تنفيذه مباشرة');
+};
+
+window.requestImageInspect = function(imageUrl) {
+  state.pendingEditImageSource = imageUrl;
+  const q = `حلل ودقق تفاصيل هذه الرسمة أو الصورة بدقة (الملامح، النسب، الألوان، الإضاءة، وأي أخطاء أو تحسينات مقترحة): [صورة: ${imageUrl}]`;
+  handleSendText(q, { forced: false });
+};
+
   // 1.5 حماية واستخراج الصور المضمنة ![نص](رابط) والروابط المباشرة لصور
   const imageBlocks = [];
 
@@ -1554,6 +1579,12 @@ window.downloadImageFile = async function(url, filename) {
     <div class="chatgpt-img-container">
       <img src="${fullSrc}" alt="${escapeHtml(cleanAlt)}" class="chatgpt-rendered-img" onclick="window.open('${fullSrc}', '_blank')" loading="eager" data-original-src="${fullSrc}" onerror="(function(el){if(!el._retried){el._retried=true;var orig=el.getAttribute('data-original-src')||el.src;if(orig.startsWith('/')){el.src=orig;}else if(orig.includes('/generated/')){el.src='/static/generated/'+orig.split('/generated/').pop().split('?')[0];}}})(this)" />
       <div class="chatgpt-img-actions">
+        <button class="chatgpt-img-pill-btn" onclick="requestImageEdit('${cleanSrc}')" title="تعديل هذه الرسمة أو الصورة">
+          ✏️ تعديل
+        </button>
+        <button class="chatgpt-img-pill-btn" onclick="requestImageInspect('${cleanSrc}')" title="تحليل وتدقيق تفاصيل الرسمة">
+          🔍 تدقيق
+        </button>
         <button class="chatgpt-icon-btn" onclick="downloadImageFile('${fullSrc}', '${downloadName}')" title="تحميل الصورة">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         </button>
@@ -2113,22 +2144,22 @@ function startNewSession() {
    8. EYE-COMFORTABLE SETTINGS MODAL (لوحة الإعدادات)
    ═════════════════════════════════════════════════════ */
 const AVAILABLE_VOICES = [
-  { id: 'fish:10c5c2a37a284a81bb0cf3c53955d795', name: 'سلطان — بشري نقي وهادئ (الافتراضي)', desc: 'صوت بشري نقي جداً بدون ضوضاء، متزن وطبيعي (عربي/EN) 🎙️', icon: '🐟', isFree: true },
-  { id: 'fish:fd176117735446968cca7911ee4da42b', name: 'راشد — عميق ستوديو نقي جداً', desc: 'صوت عميق (115Hz) بنقاء استوديو فائق (SNR 57.7dB) بدون ضوضاء 🎙️', icon: '🎙️', isFree: true },
-  { id: 'fish:c533f6b72d144c79a4101e6aeafec105', name: 'طارق — عميق جداً وواثق', desc: 'صوت رجالي عميق (99Hz) ورصين خالٍ من التشويش 🎙️', icon: '🎙️', isFree: true },
-  { id: 'fish:b9a79210c4ac4ae79a1e261b08c24c53', name: 'عمران — عميق سردي ووقور', desc: 'صوت عميق (95.8Hz) دافئ ومناسب للسرد والشرح 🎙️', icon: '🎙️', isFree: true },
-  { id: 'fish:f2abb5a820ea4680bd66302e2fcae4d4', name: 'وليد — جهوري عميق للغاية', desc: 'أعمق صوت رجالي (87.7Hz) بنبرة جهورية فخمة 🎙️', icon: '🎙️', isFree: true },
-  { id: 'fish:c5e29b662aa34473b289946d2c7345f6', name: 'باسل — عميق وموزون', desc: 'صوت عميق (97.6Hz) بإيقاع هادئ وموزون 🎙️', icon: '🎙️', isFree: true },
-  { id: 'fish:3e5728b4258441a691ebcdb3b28fa921', name: 'آدم — تعليمي واضح ودافئ', desc: 'صوت رجالي واضح ونقي (SNR 57dB) بمخارج حروف متزنة ✨', icon: '🐟', isFree: true },
-  { id: 'fish:4ae8035412204244b482d33a642a7c46', name: 'كريم — رجالي سلس ونقي', desc: 'صوت سلس بنقاء عالٍ جداً (SNR 50.2dB) بالعربية والإنجليزية ✨', icon: '🐟', isFree: true },
-  { id: 'fish:e82e453034a84376a14bb8438fafe9a3', name: 'أحمد — تعليمي حيوي (أسلوب الدحيح)', desc: 'صوت تعليمي حيوي ونقي (SNR 48.1dB) للشرح والتبسيط ⚡', icon: '🐟', isFree: true },
-  { id: 'fish:97fc56d653504dbdab60624563726bab', name: 'يوسف — شبابي طبيعي ومتزن', desc: 'صوت شاب طبيعي وسلس بدون تقلبات حادة في النبرة ⚡', icon: '🐟', isFree: true },
-  { id: 'fish:5d4de7399b2a467a9ef610f1902fee2d', name: 'فيصل — ستوديو دافئ وودود', desc: 'صوت استوديو دافئ ونقي (SNR 45.7dB) ✨', icon: '🐟', isFree: true },
-  { id: 'fish:4ac8915eb1e04bb5a46d1e1889222f75', name: 'شام — ناعمة وعفوية (شامي / أبيض)', desc: 'أنقى صوت نسائي (SNR 63.6dB) بلهجة شامية لطيفة 🌸', icon: '🌸', isFree: true },
-  { id: 'fish:17570988ac824a41906c75f1cb0c4fd8', name: 'سارة — هادئة وثابتة (خليجي / أبيض)', desc: 'صوت نسائي هادئ جداً وبأعلى ثبات في النبرة 💼', icon: '🌸', isFree: true },
-  { id: 'fish:8c476d81a36a40d68975b5cd6640f028', name: 'عبير — دافئة وواضحة (خليجي / أبيض)', desc: 'صوت نسائي دافئ ونقي (SNR 44.6dB) 🌺', icon: '🌸', isFree: true },
-  { id: 'fish:1d785d369dbf41589e421f4c72713629', name: 'ليلى — دافئة ومريحة', desc: 'صوت نسائي ناعم ودافئ ونقي (SNR 50dB) 🌺', icon: '🌸', isFree: true },
-  { id: 'fish:866bfff1e980487f8daddca208e920be', name: 'ميرا — ناعمة وشبابية', desc: 'صوت أنثوي ناعم وخفيف ونقي 🌸', icon: '🌸', isFree: true },
+  { id: 'fish:10c5c2a37a284a81bb0cf3c53955d795', name: 'سلطان', tag: 'الافتراضي', gender: 'male', desc: 'صوت رجالي بشري نقي وهادئ ومتزن — واضح في العربية والإنجليزية', icon: '👑', isFree: true },
+  { id: 'fish:97fc56d653504dbdab60624563726bab', name: 'يوسف', tag: 'شبابي', gender: 'male', desc: 'صوت شاب طبيعي وسلس بدون تقلبات حادة في النبرة', icon: '⚡', isFree: true },
+  { id: 'fish:4ae8035412204244b482d33a642a7c46', name: 'كريم', tag: 'سلس', gender: 'male', desc: 'صوت رجالي مريح وواضح بالعربية والإنجليزية', icon: '✨', isFree: true },
+  { id: 'fish:5d4de7399b2a467a9ef610f1902fee2d', name: 'فيصل', tag: 'دافئ', gender: 'male', desc: 'صوت ودود ودافئ مناسب للمحادثات اليومية', icon: '☕', isFree: true },
+  { id: 'fish:3e5728b4258441a691ebcdb3b28fa921', name: 'آدم', tag: 'تعليمي', gender: 'male', desc: 'صوت رجالي واضح بمخارج حروف متزنة للشرح والقراءة', icon: '📘', isFree: true },
+  { id: 'fish:e82e453034a84376a14bb8438fafe9a3', name: 'أحمد', tag: 'حيوي', gender: 'male', desc: 'صوت تعليمي حيوي ونشيط بأسلوب الشرح والتبسيط', icon: '💡', isFree: true },
+  { id: 'fish:fd176117735446968cca7911ee4da42b', name: 'راشد', tag: 'عميق', gender: 'male', desc: 'صوت رجالي عميق بنقاء ستوديو واضح بدون تشويش', icon: '🎙️', isFree: true },
+  { id: 'fish:c5e29b662aa34473b289946d2c7345f6', name: 'باسل', tag: 'موزون', gender: 'male', desc: 'صوت عميق بإيقاع هادئ وموزون', icon: '🎧', isFree: true },
+  { id: 'fish:c533f6b72d144c79a4101e6aeafec105', name: 'طارق', tag: 'رصين', gender: 'male', desc: 'صوت رجالي عميق وواثق ورصين', icon: '🛡️', isFree: true },
+  { id: 'fish:b9a79210c4ac4ae79a1e261b08c24c53', name: 'عمران', tag: 'سردي', gender: 'male', desc: 'صوت عميق ودافئ مناسب للقصص والسرد الطويل', icon: '📖', isFree: true },
+  { id: 'fish:f2abb5a820ea4680bd66302e2fcae4d4', name: 'وليد', tag: 'جهوري', gender: 'male', desc: 'أعمق صوت رجالي بنبرة جهورية فخمة', icon: '🔊', isFree: true },
+  { id: 'fish:4ac8915eb1e04bb5a46d1e1889222f75', name: 'شام', tag: 'ناعم', gender: 'female', desc: 'صوت نسائي ناعم وعفوي بلمسة شامية لطيفة', icon: '🌸', isFree: true },
+  { id: 'fish:17570988ac824a41906c75f1cb0c4fd8', name: 'سارة', tag: 'هادئ', gender: 'female', desc: 'صوت نسائي هادئ وثابت بلهجة خليجية واضحة', icon: '💼', isFree: true },
+  { id: 'fish:8c476d81a36a40d68975b5cd6640f028', name: 'عبير', tag: 'دافئ', gender: 'female', desc: 'صوت نسائي دافئ وواضح بلهجة خليجية', icon: '🌺', isFree: true },
+  { id: 'fish:1d785d369dbf41589e421f4c72713629', name: 'ليلى', tag: 'مريح', gender: 'female', desc: 'صوت نسائي ناعم ومريح للأذن', icon: '✨', isFree: true },
+  { id: 'fish:866bfff1e980487f8daddca208e920be', name: 'ميرا', tag: 'شبابي', gender: 'female', desc: 'صوت أنثوي ناعم وخفيف وسريع', icon: '🌷', isFree: true },
 ];
 
 async function playVoicePreview(voiceId) {
@@ -2152,11 +2183,94 @@ async function playVoicePreview(voiceId) {
 }
 
 function updateQuickVoiceButtonLabel(voiceId) {
-  const v = AVAILABLE_VOICES.find(x => x.id === voiceId);
+  const v = AVAILABLE_VOICES.find(x => x.id === voiceId) || AVAILABLE_VOICES[0];
   if (DOM.quickVoiceLabel && v) {
-    const shortName = v.name.split(' ')[0] || 'الصوت';
-    DOM.quickVoiceLabel.textContent = shortName;
+    DOM.quickVoiceLabel.textContent = v.name;
   }
+  const activeBannerName = document.getElementById('voice-active-name');
+  if (activeBannerName && v) {
+    activeBannerName.textContent = `${v.icon} ${v.name} (${v.tag})`;
+  }
+}
+
+function renderVoiceCards(filter = 'all') {
+  if (!DOM.voiceCardsGrid) return;
+  DOM.voiceCardsGrid.innerHTML = '';
+
+  const groups = filter === 'all'
+    ? [
+        { title: '👨 أصوات رجالية (11)', items: AVAILABLE_VOICES.filter(v => v.gender === 'male') },
+        { title: '👩 أصوات نسائية (5)', items: AVAILABLE_VOICES.filter(v => v.gender === 'female') },
+      ]
+    : [{ title: '', items: AVAILABLE_VOICES.filter(v => v.gender === filter) }];
+
+  groups.forEach(group => {
+    if (group.title) {
+      const hdr = document.createElement('div');
+      hdr.className = 'voice-group-header';
+      hdr.textContent = group.title;
+      DOM.voiceCardsGrid.appendChild(hdr);
+    }
+
+    group.items.forEach(v => {
+      const card = document.createElement('div');
+      card.className = 'voice-card';
+      card.dataset.voiceId = v.id;
+      if (v.id === state.activeVoiceId) card.classList.add('selected');
+
+      card.innerHTML = `
+        <div class="voice-card-name">
+          <div class="voice-card-title-wrap">
+            <span>${v.icon}</span>
+            <span class="voice-card-title-text">${v.name}</span>
+            <span class="voice-tag-pill">${v.tag}</span>
+          </div>
+          <div class="voice-card-actions">
+            <button type="button" class="voice-preview-btn">🔊 تشغيل</button>
+            <span class="voice-check">${v.id === state.activeVoiceId ? '✓' : ''}</span>
+          </div>
+        </div>
+        <div class="voice-card-desc">${v.desc}</div>
+      `;
+
+      const previewBtn = card.querySelector('.voice-preview-btn');
+      if (previewBtn) {
+        previewBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          playVoicePreview(v.id);
+        });
+      }
+
+      card.addEventListener('click', async () => {
+        state.activeVoiceId = v.id;
+        localStorage.setItem('samir_active_voice', v.id);
+        updateQuickVoiceButtonLabel(v.id);
+
+        document.querySelectorAll('.voice-card').forEach(c => {
+          c.classList.remove('selected');
+          const check = c.querySelector('.voice-check');
+          if (check) check.textContent = '';
+        });
+        card.classList.add('selected');
+        const check = card.querySelector('.voice-check');
+        if (check) check.textContent = '✓';
+
+        wsSend({ type: 'select_voice', voice: v.id });
+        try {
+          await fetch(`${CONFIG.httpBase}/api/v1/chat/voice/select`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ voice_or_dialect: v.id }),
+          });
+        } catch (err) {}
+
+        showToast(`🎙️ تم تفعيل صوت: ${v.name}`);
+        playVoicePreview(v.id);
+      });
+
+      DOM.voiceCardsGrid.appendChild(card);
+    });
+  });
 }
 
 function initVoiceSettings() {
@@ -2164,58 +2278,21 @@ function initVoiceSettings() {
     state.activeVoiceId = AVAILABLE_VOICES[0].id;
     localStorage.setItem('samir_active_voice', state.activeVoiceId);
   }
-  if (!DOM.voiceCardsGrid) return;
-  DOM.voiceCardsGrid.innerHTML = '';
   updateQuickVoiceButtonLabel(state.activeVoiceId);
 
-  AVAILABLE_VOICES.forEach(v => {
-    const card = document.createElement('div');
-    card.className = 'voice-card';
-    if (v.id === state.activeVoiceId) card.classList.add('selected');
-
-    const badgeFree = v.isFree ? '<span style="font-size:10px;background:rgba(0,255,136,0.15);color:#00ff88;padding:2px 6px;border-radius:4px;border:1px solid rgba(0,255,136,0.3)">مجاني 100%</span>' : '<span style="font-size:10px;background:rgba(255,183,3,0.15);color:#ffb703;padding:2px 6px;border-radius:4px;border:1px solid rgba(255,183,3,0.3)">ElevenLabs</span>';
-
-    card.innerHTML = `
-      <div class="voice-card-name">
-        <span>${v.icon} ${v.name}</span>
-        <div style="display:flex;align-items:center;gap:6px">
-          ${badgeFree}
-          <span class="voice-check">${v.id === state.activeVoiceId ? '✓' : ''}</span>
-        </div>
-      </div>
-      <div class="voice-card-desc">${v.desc}</div>
-    `;
-
-    card.addEventListener('click', async () => {
-      state.activeVoiceId = v.id;
-      localStorage.setItem('samir_active_voice', v.id);
-      updateQuickVoiceButtonLabel(v.id);
-
-      document.querySelectorAll('.voice-card').forEach(c => {
-        c.classList.remove('selected');
-        const check = c.querySelector('.voice-check');
-        if (check) check.textContent = '';
+  const tabsWrap = document.getElementById('voice-filter-tabs');
+  if (tabsWrap && !tabsWrap._bound) {
+    tabsWrap._bound = true;
+    tabsWrap.querySelectorAll('.voice-filter-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        tabsWrap.querySelectorAll('.voice-filter-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderVoiceCards(btn.dataset.filter || 'all');
       });
-      card.classList.add('selected');
-      const check = card.querySelector('.voice-check');
-      if (check) check.textContent = '✓';
-
-      // تفعيل الصوت فورياً عبر السيرفر والـ WebSocket
-      wsSend({ type: 'select_voice', voice: v.id });
-      try {
-        await fetch(`${CONFIG.httpBase}/api/v1/chat/voice/select`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ voice_or_dialect: v.id }),
-        });
-      } catch (err) {}
-
-      showToast(`🎙️ تم تفعيل صوت: ${v.name.split('—')[0]}`);
-      playVoicePreview(v.id);
     });
+  }
 
-    DOM.voiceCardsGrid.appendChild(card);
-  });
+  renderVoiceCards('all');
 }
 
 async function saveSettings() {

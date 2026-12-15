@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=7.0_1794767415" />
+  <link rel="stylesheet" href="/static/style.css?v=8.0" />
   <link rel="stylesheet" href="/static/jarvis_modern.css?v=8.1_mobile" />
   <link rel="stylesheet" href="/static/samir_layout.css?v=2.0_vision" />
   <link rel="stylesheet" href="/static/custom_theme.css" id="samir-custom-theme-link" />
@@ -776,9 +776,20 @@ html, body {
         <div class="modal-section-card">
           <div class="section-title">
             <span class="sec-icon">🎙️</span>
-            <span>الصوت والنطق (Fish Audio Human Voices)</span>
+            <span>أصوات سمير البشرية (Fish Audio Pro)</span>
           </div>
-          <div class="section-desc">اختر صوت الشخصية ونبرة الحوار المفضلة لديك:</div>
+          <div class="section-desc">اختر الصوت المناسب بوضوح — اضغط على الصوت للتفعيل أو على «تشغيل» للاستماع:</div>
+
+          <div class="voice-active-banner" id="voice-active-banner">
+            <span class="vab-label">الصوت المفعّل حالياً:</span>
+            <span class="vab-name" id="voice-active-name">سلطان</span>
+          </div>
+
+          <div class="voice-filter-tabs" id="voice-filter-tabs">
+            <button type="button" class="voice-filter-tab active" data-filter="all">الكل (16)</button>
+            <button type="button" class="voice-filter-tab" data-filter="male">👨 رجالية (11)</button>
+            <button type="button" class="voice-filter-tab" data-filter="female">👩 نسائية (5)</button>
+          </div>
           
           <div class="voice-cards-grid" id="voice-cards-grid">
             <!-- Voice selection options rendered dynamically & comfortably -->
@@ -795,18 +806,18 @@ html, body {
             </select>
           </div>
 
-          <!-- ElevenLabs Key & Live Quota Checker -->
+          <!-- Fish Audio Key & Live Quota Checker -->
           <div class="voice-quota-box" id="voice-quota-box">
             <div class="quota-header">
-              <span class="quota-title">🔑 مفتاح وحصة ElevenLabs الحالية:</span>
+              <span class="quota-title">🔑 مفتاح وحالة محرك الصوت (Fish Audio):</span>
               <span class="quota-badge" id="voice-quota-badge">جاري الفحص...</span>
             </div>
             <div class="quota-key-row">
-              <input type="password" id="setting-elevenlabs-key" placeholder="ألصق مفتاح ElevenLabs الجديد هنا (sk_...)" class="hud-input quota-input" />
+              <input type="password" id="setting-elevenlabs-key" placeholder="ألصق مفتاح Fish Audio هنا (sk-fish-...)" class="hud-input quota-input" />
               <button class="key-update-btn" id="btn-update-elevenlabs-key" type="button">تحديث المفتاح ⚡</button>
             </div>
             <div class="quota-tip" id="voice-quota-msg">
-              إذا انتهى رصيد حسابك المجاني في ElevenLabs (10,000 حرف)، الصق مفتاحك الجديد هنا ليتم حفظه وتفعيله فوراً، أو سيتحول سمير تلقائياً للأصوات العصبية الفصيحة عالية الجودة بدون انقطاع.
+              يعمل سمير حالياً بمحرك Fish Audio فائق النقاء والطبيعية (16 صوتاً بشرياً)، ويمكنك تحديث المفتاح من هنا في أي وقت.
             </div>
           </div>
         </div>
@@ -1289,7 +1300,7 @@ html, body {
   <!-- Scripts -->
   <script src="/static/three.min.js"></script>
   <script src="/static/jarvis_3d.js?v=1.0"></script>
-  <script src="/static/app.js?v=7.0"></script>
+  <script src="/static/app.js?v=8.0"></script>
 
 </body>
 </html>
