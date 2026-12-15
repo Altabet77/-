@@ -20,6 +20,8 @@ router = APIRouter()
 
 def _detect_audio_filename(audio_bytes: bytes) -> str:
     """كشف نوع الملف الصوتي تلقائياً من رأس البيانات (Magic Bytes)"""
+    if len(audio_bytes) >= 4 and audio_bytes[:4] == b"\x1a\x45\xdf\xa3":
+        return "user_voice.webm"
     if len(audio_bytes) >= 8 and audio_bytes[4:8] in (b"ftyp", b"isom", b"mp42", b"M4A "):
         return "user_voice.mp4"
     if len(audio_bytes) >= 4 and audio_bytes[:4] == b"RIFF":
@@ -28,6 +30,8 @@ def _detect_audio_filename(audio_bytes: bytes) -> str:
         return "user_voice.mp3"
     if len(audio_bytes) >= 4 and audio_bytes[:4] == b"OggS":
         return "user_voice.ogg"
+    if len(audio_bytes) >= 4 and audio_bytes[:4] == b"fLaC":
+        return "user_voice.flac"
     return "user_voice.webm"
 
 
@@ -414,7 +418,7 @@ async def voice_websocket_endpoint(websocket: WebSocket):
                     continue
                 try:
                     audio_bytes = base64.b64decode(audio_b64)
-                    if len(audio_bytes) < 1200:
+                    if len(audio_bytes) < 500:
                         continue
                     audio_filename = _detect_audio_filename(audio_bytes)
                     transcribed_text = await stt_service.transcribe_audio(
@@ -440,6 +444,7 @@ async def voice_websocket_endpoint(websocket: WebSocket):
                 if voice:
                     session_voices[session_id] = voice
                 if not audio_b64:
+                    await websocket.send_json({"type": "state", "state": "idle"})
                     continue
 
                 await websocket.send_json({"type": "state", "state": "transcribing"})
@@ -457,8 +462,9 @@ async def voice_websocket_endpoint(websocket: WebSocket):
                         "type": "transcription",
                         "text": clean_trans,
                     })
-                    await _process_text(websocket, clean_trans, session_id, voice=voice)
+                    await _process_text(websocket, clean_trans, session_id, voice=voice, send_tts=True)
                 else:
+                    await websocket.send_json({"type": "transcription_empty", "reason": "لم يُلتقط كلام واضح، جرب التحدث بصوت أوضح"})
                     await websocket.send_json({"type": "state", "state": "idle"})
 
             # ── تأكيد أمر عالي الخطورة ───────────────────────────────────

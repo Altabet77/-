@@ -900,9 +900,29 @@ function handleWebSocketMessage(msg) {
         }
       } else {
         if (window.WakeWordEngine) {
+          WakeWordEngine.pauseListening();
           WakeWordEngine.playWakeChime();
         }
         showToast('🎙️ سمير معك الآن!');
+      }
+      break;
+
+    case 'transcription_empty':
+      clearWatchdog();
+      setOrbState('idle');
+      if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio && state.audioQueue.length === 0) {
+        setTimeout(() => {
+          if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio) {
+            startRecording();
+          }
+        }, 250);
+      } else {
+        showToast('🎙️ لم أسمع كلاماً واضحاً، جرب التحدث بصوت أوضح');
+        setTimeout(() => {
+          if (window.WakeWordEngine && WakeWordEngine.enabled && !state.isRecording) {
+            WakeWordEngine.resumeListening();
+          }
+        }, 350);
       }
       break;
 
@@ -1062,9 +1082,18 @@ async function playNextAudioInQueue() {
     if (playPromise !== undefined) {
       playPromise.catch((err) => {
         console.warn('[J.A.R.V.I.S] HTML5 Audio play() blocked:', err);
-        // Still advance queue even if play was blocked
+        state.audioQueue = [];
         state.isPlayingAudio = false;
         setOrbState('idle');
+        if (state.callModeActive && !state.callMuted && !state.isRecording) {
+          setTimeout(() => {
+            if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio) {
+              startRecording();
+            }
+          }, 250);
+        } else if (window.WakeWordEngine && WakeWordEngine.enabled && !state.isRecording) {
+          setTimeout(() => WakeWordEngine.resumeListening(), 350);
+        }
       });
     }
   } catch (e) {
@@ -1109,35 +1138,61 @@ async function toggleRecording() {
 }
 
 async function startRecording() {
+  if (state.isRecording || state.isStartingRecording) return;
+  state.isStartingRecording = true;
+  if (window.WakeWordEngine && (WakeWordEngine.isListeningWakeWord || WakeWordEngine.backendStream)) {
+    WakeWordEngine.pauseListening();
+  }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        sampleRate: 48000,
-        echoCancellation: true,
-        noiseSuppression: true,
-      }
-    });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        }
+      });
+    } catch (cErr) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
 
     state.mediaStream = stream;
     state.audioChunks = [];
+    state._discardNextRecording = false;
 
-    const options = { mimeType: 'audio/webm' };
-    if (!MediaRecorder.isTypeSupported('audio/webm')) {
-      options.mimeType = 'audio/mp4';
+    let selectedMime = '';
+    for (const mt of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus']) {
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mt)) {
+        selectedMime = mt;
+        break;
+      }
     }
 
-    state.mediaRecorder = new MediaRecorder(stream, options);
+    state.mediaRecorder = selectedMime ? new MediaRecorder(stream, { mimeType: selectedMime }) : new MediaRecorder(stream);
     state.mediaRecorder.ondataavailable = (e) => {
       if (e.data && e.data.size > 0) state.audioChunks.push(e.data);
     };
 
     state.mediaRecorder.onstop = () => {
+      try {
+        if (state.mediaStream) {
+          state.mediaStream.getTracks().forEach(t => t.stop());
+          state.mediaStream = null;
+        }
+      } catch (e) {}
+      if (state._discardNextRecording) {
+        state._discardNextRecording = false;
+        state.audioChunks = [];
+        return;
+      }
       processAudioRecording();
     };
 
     state.mediaRecorder.start(200);
     state.isRecording = true;
+    state.isStartingRecording = false;
     state.lastSpeechTime = Date.now();
     setOrbState('listening');
     if (DOM.micBtn) DOM.micBtn.classList.add('recording');
@@ -1145,14 +1200,16 @@ async function startRecording() {
     if (listeningBanner && !state.callModeActive) listeningBanner.classList.remove('hidden');
 
     // ── VAD: Silence Detection ─────────────────────────────────────────────
-    // الصمت لـ 1.5 ثانية (أو 1.15 في وضع المكالمة) → يوقف التسجيل ويرسل تلقائياً
     const SILENCE_MS    = state.callModeActive ? 750 : 950;
-    const SILENCE_LEVEL = 1.4;     // عتبة الصوت الحساسة والواقعية للميكروفونات (RMS)
-    const MIN_SPEECH_MS = 200;     // أقل مدة كلام مقبولة قبل تفعيل VAD
+    const SILENCE_LEVEL = 1.0;     // عتبة حساسة ومناسبة لميكروفونات الهاتف
+    const MIN_SPEECH_MS = 180;     // أقل مدة كلام مقبولة قبل تفعيل VAD
 
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       const vadCtx = new AudioCtx();
+      if (vadCtx.state === 'suspended') {
+        await vadCtx.resume().catch(() => {});
+      }
       const source  = vadCtx.createMediaStreamSource(stream);
       const analyser = vadCtx.createAnalyser();
       analyser.fftSize = 512;
@@ -1164,24 +1221,33 @@ async function startRecording() {
 
       let speechDetected = false; // منع الإيقاف قبل أن يتكلم المستخدم
 
-      // مؤقت أمان: لو مرت 8 ثوانٍ ولم يتكلم المستخدم نهائياً، أوقف بهدوء
+      // مؤقت أمان: في وضع المكالمة أعد تدوير المخزن بصمت لو طال الصمت بدون إزعاج، وفي الوضع العادي أوقف بهدوء
       const initialNoSpeechTimer = setTimeout(() => {
         if (state.isRecording && !speechDetected) {
-          console.log('[VAD] No speech detected in initial 8s — auto stopping');
-          stopRecording();
+          if (state.callModeActive && !state.callMuted) {
+            console.log('[VAD] Call idle 12s — refreshing mic buffer cleanly');
+            stopRecording(true);
+            setTimeout(() => {
+              if (state.callModeActive && !state.callMuted && !state.isRecording && !state.isPlayingAudio) {
+                startRecording();
+              }
+            }, 120);
+          } else {
+            console.log('[VAD] No speech detected in 10s — auto stopping cleanly');
+            stopRecording(true);
+          }
         }
-      }, 8000);
+      }, state.callModeActive ? 12000 : 10000);
 
       const vadLoop = () => {
         if (!state.isRecording) { 
           clearTimeout(initialNoSpeechTimer);
-          vadCtx.close(); 
+          try { vadCtx.close(); } catch (e) {}
           return; 
         }
 
         analyser.getByteTimeDomainData(vadData);
 
-        // حساب RMS (مستوى الصوت الجذري المتوسط)
         let sum = 0;
         for (let i = 0; i < vadData.length; i++) {
           const v = (vadData[i] - 128) / 128;
@@ -1190,21 +1256,17 @@ async function startRecording() {
         const rms = Math.sqrt(sum / vadData.length) * 100;
 
         if (rms > SILENCE_LEVEL) {
-          // صوت مكتشف — أعد ضبط مؤقت الصمت
           state.lastSpeechTime = Date.now();
           if (!speechDetected) speechDetected = true;
           if (state.silenceTimer) { clearTimeout(state.silenceTimer); state.silenceTimer = null; }
         } else if (speechDetected) {
-          // صمت بعد كلام — ابدأ العد التنازلي (1.25 ثانية)
           if (!state.silenceTimer) {
             const elapsed = Date.now() - state.lastSpeechTime;
-            if (elapsed < MIN_SPEECH_MS) {
-              // كلام قصير جداً — انتظر أكثر
-            } else {
+            if (elapsed >= MIN_SPEECH_MS) {
               state.silenceTimer = setTimeout(() => {
                 if (state.isRecording) {
                   console.log('[VAD] Silence detected — auto-stopping after', SILENCE_MS, 'ms');
-                  stopRecording();
+                  stopRecording(false);
                 }
               }, SILENCE_MS);
             }
@@ -1221,20 +1283,25 @@ async function startRecording() {
     // ──────────────────────────────────────────────────────────────────────
 
   } catch (err) {
+    state.isStartingRecording = false;
+    state.isRecording = false;
     console.error('[J.A.R.V.I.S] Mic error:', err);
-    showToast('تعذر الوصول إلى الميكروفون. تأكد من تفعيل الصلاحية.');
+    showToast('⚠️ تعذر الوصول إلى الميكروفون. تأكد من منح صلاحية المايك للتطبيق.');
     setOrbState('idle');
+    if (state.callModeActive) {
+      endCallMode();
+    }
   }
 }
 
-function stopRecording() {
+function stopRecording(discardSilent = false) {
   if (!state.isRecording) return;
   state.isRecording = false;
+  state._discardNextRecording = Boolean(discardSilent);
   if (DOM.micBtn) DOM.micBtn.classList.remove('recording');
   const listeningBanner = document.getElementById('samir-listening-banner');
   if (listeningBanner) listeningBanner.classList.add('hidden');
 
-  // Stop VAD loop & timers
   if (state.vadFrameId)    { cancelAnimationFrame(state.vadFrameId);    state.vadFrameId    = null; }
   if (state.silenceTimer)  { clearTimeout(state.silenceTimer);           state.silenceTimer  = null; }
   state.vadAnalyser  = null;
@@ -1242,15 +1309,20 @@ function stopRecording() {
 
   if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
     state.mediaRecorder.stop();
-  }
-
-  if (state.mediaStream) {
+  } else if (state.mediaStream) {
     state.mediaStream.getTracks().forEach(t => t.stop());
     state.mediaStream = null;
   }
 
-  setOrbState('thinking');
-  startWatchdog();
+  if (discardSilent) {
+    setOrbState('idle');
+    if (!state.callModeActive) {
+      setTimeout(() => { if (window.WakeWordEngine && WakeWordEngine.enabled) WakeWordEngine.resumeListening(); }, 350);
+    }
+  } else {
+    setOrbState('thinking');
+    startWatchdog();
+  }
 }
 
 async function processAudioRecording() {
@@ -3436,8 +3508,8 @@ const WakeWordEngine = {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const isElectron = !!(window && ((window.process && window.process.type) || window.electronAPI));
 
-    // في تطبيق Electron أو المتصفحات التي لا تدعم Web Speech API، نفعّل محرك الاستماع الخلفي فوراً
-    if (!SpeechRecognition || isElectron) {
+    // في تطبيق الأندرويد/Capacitor وElectron والمتصفحات غير الداعمة: الاعتماد على مستمع STT الخلفي الموثوق
+    if (!SpeechRecognition || isElectron || isCapacitor) {
       console.log('[WakeWord] Using Backend VAD + STT Wake Listener (always-on mode).');
       this.useBackendFallback = true;
     } else {
@@ -3532,11 +3604,11 @@ const WakeWordEngine = {
       this.recognition.onerror = (e) => {
         console.warn('[WakeWord] SpeechRecognition error:', e.error);
         this.isListeningWakeWord = false;
-        if (e.error === 'network' || e.error === 'service-not-allowed') {
+        if (['network', 'service-not-allowed', 'not-allowed', 'audio-capture', 'language-not-supported'].includes(e.error)) {
           console.warn('[WakeWord] Switching to Backend VAD + STT Wake Listener...');
           this.useBackendFallback = true;
           this.pauseListening();
-          setTimeout(() => this.resumeListening(), 300);
+          setTimeout(() => this.resumeListening(), 350);
           return;
         }
         if (e.error !== 'no-speech' && e.error !== 'aborted') {
@@ -3624,9 +3696,9 @@ const WakeWordEngine = {
 
         rec.onstop = () => {
           this.backendRecordingActive = false;
-          if (!chunks.length || state.isRecording) return;
+          if (!chunks.length || state.isRecording || this._pausingBackend) return;
           const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-          if (blob.size < 1200) return;
+          if (blob.size < 500) return;
 
           const reader = new FileReader();
           reader.onloadend = () => {
@@ -3669,11 +3741,11 @@ const WakeWordEngine = {
           const rms = Math.sqrt(sum / dataArray.length);
           const now = Date.now();
 
-          if (rms > 0.012) {
+          if (rms > 0.009) {
             silenceStartTime = now;
           }
-          // أوقف التسجيل بعد 650ms صمت أو بحد أقصى 4.2 ثانية
-          if ((now - startedAt > 750 && now - silenceStartTime > 650) || (now - startedAt > 4200)) {
+          // أوقف التسجيل بعد 600ms صمت أو بحد أقصى 4.0 ثانية
+          if ((now - startedAt > 650 && now - silenceStartTime > 600) || (now - startedAt > 4000)) {
             clearInterval(watchStop);
             if (rec.state === 'recording') {
               try { rec.stop(); } catch (e) {}
@@ -3697,9 +3769,9 @@ const WakeWordEngine = {
         }
         const rms = Math.sqrt(sum / dataArray.length);
         const now = Date.now();
-        if (rms > 0.014) {
+        if (rms > 0.010) {
           if (!speechStartTime) speechStartTime = now;
-          if (now - speechStartTime >= 160) {
+          if (now - speechStartTime >= 120) {
             speechStartTime = 0;
             triggerClipCapture();
           }
@@ -3715,6 +3787,7 @@ const WakeWordEngine = {
   },
 
   stopBackendWakeListener() {
+    this._pausingBackend = true;
     if (this.backendVadTimer) {
       clearInterval(this.backendVadTimer);
       this.backendVadTimer = null;
@@ -3722,8 +3795,18 @@ const WakeWordEngine = {
     if (this.backendRecorder && this.backendRecorder.state === 'recording') {
       try { this.backendRecorder.stop(); } catch (e) {}
     }
+    if (this.backendStream) {
+      try { this.backendStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      this.backendStream = null;
+    }
+    if (this.backendAudioCtx) {
+      try { this.backendAudioCtx.close(); } catch (e) {}
+      this.backendAudioCtx = null;
+    }
+    this.backendAnalyser = null;
     this.backendRecordingActive = false;
     this.isListeningWakeWord = false;
+    setTimeout(() => { this._pausingBackend = false; }, 120);
   },
 
   playWakeChime() {

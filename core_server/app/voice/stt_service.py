@@ -27,8 +27,16 @@ COMMON_HALLUCINATIONS = [
 
 class STTService:
     def __init__(self, api_key: Optional[str] = None):
-        self.api_key = api_key or settings.GROQ_API_KEY
+        self.api_key = (api_key or settings.GROQ_API_KEY or "").strip()
         self.client = AsyncGroq(api_key=self.api_key) if self.api_key else None
+
+    def reload_client(self, api_key: Optional[str] = None) -> None:
+        """إعادة تهيئة عميل Groq STT فوراً عند تحديث المفاتيح في بيئة التشغيل أو عبر الـ API."""
+        new_key = (api_key or settings.GROQ_API_KEY or "").strip()
+        if new_key != self.api_key or (new_key and self.client is None):
+            self.api_key = new_key
+            self.client = AsyncGroq(api_key=self.api_key) if self.api_key else None
+            logger.info(f"STTService client reloaded (configured={bool(self.client)}).")
 
     async def transcribe_audio(
         self,
@@ -61,6 +69,9 @@ class STTService:
         return cleaned
 
     async def _transcribe_groq(self, audio_bytes: bytes, filename: str, language: str) -> str:
+        # مزامنة تلقائية لمفتاح Groq إذا أُضيف بعد بدء تشغيل الخادم
+        if (settings.GROQ_API_KEY or "").strip() and (not self.client or self.api_key != (settings.GROQ_API_KEY or "").strip()):
+            self.reload_client()
         if not self.client:
             return ""
 
@@ -104,10 +115,6 @@ class STTService:
 
             audio_b64 = base64.b64encode(audio_bytes).decode("utf-8")
 
-            # استخدام gemini-2.0-flash لأنه يدعم الصوت بشكل مثالي
-            gemini_audio_model = "gemini-2.0-flash"
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_audio_model}:generateContent?key={settings.GEMINI_API_KEY}"
-
             prompt_text = (
                 "قم بتحويل هذا التسجيل الصوتي بدقة إلى نص مكتوب باللغة العربية (أو اللهجة الليبية/العامية) "
                 "كما نطقها المتحدث تماماً بدون أي شروحات أو مقدمات أو علامات إضافية. "
@@ -129,16 +136,19 @@ class STTService:
             }
 
             async with httpx.AsyncClient(timeout=15.0) as client:
-                resp = await client.post(url, json=payload)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    candidates = data.get("candidates", [])
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        txt = "".join(p.get("text", "") for p in parts if "text" in p).strip()
-                        return txt
-                else:
-                    logger.warning(f"Gemini STT fallback failed: {resp.status_code} - {resp.text[:200]}")
+                for gemini_audio_model in (settings.GEMINI_MODEL or "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-transcribe"):
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_audio_model}:generateContent?key={settings.GEMINI_API_KEY}"
+                    resp = await client.post(url, json=payload)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        candidates = data.get("candidates", [])
+                        if candidates:
+                            parts = candidates[0].get("content", {}).get("parts", [])
+                            txt = "".join(p.get("text", "") for p in parts if "text" in p).strip()
+                            if txt:
+                                return txt
+                    else:
+                        logger.warning(f"Gemini STT ({gemini_audio_model}) failed: {resp.status_code} - {resp.text[:160]}")
         except Exception as e:
             logger.error(f"Error in Gemini STT fallback: {e}")
 

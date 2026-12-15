@@ -240,8 +240,16 @@ async def save_api_keys(req: SaveApiKeysRequest):
     if updates_for_env:
         _update_env_file(updates_for_env)
 
-    # إعادة تحميل المزودين في الذاكرة لتطبيق التغييرات فوراً
+    # إعادة تحميل المزودين وخدمات الصوت في الذاكرة لتطبيق التغييرات فوراً
     orchestrator.reload_providers()
+    try:
+        from app.voice.stt_service import stt_service
+        from app.voice.tts_service import tts_service
+        stt_service.reload_client()
+        if settings.FISH_AUDIO_API_KEY:
+            tts_service.update_api_key(settings.FISH_AUDIO_API_KEY)
+    except Exception as _reload_err:
+        logger.warning(f"Could not reload voice services: {_reload_err}")
 
     return {
         "status": "success",
