@@ -51,3 +51,9 @@ local.properties
 .DS_Store
 Thumbs.db
 
+
+# OpenUltron (Arabic fork) — its data/ dirs are source packages, not runtime data
+!openultron/src/ultron/**/data/
+openultron/frontend/node_modules
+openultron/frontend/tsconfig.tsbuildinfo
+openultron/src/ultron/server/static/
