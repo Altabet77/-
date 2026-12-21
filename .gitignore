@@ -57,3 +57,7 @@ Thumbs.db
 openultron/frontend/node_modules
 openultron/frontend/tsconfig.tsbuildinfo
 openultron/src/ultron/server/static/
+openultron/installer/ultron-src.zip
+openultron/installer/BUILD_ID
+openultron/installer/build/
+openultron/installer/dist/
