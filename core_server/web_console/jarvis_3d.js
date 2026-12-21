@@ -15,10 +15,10 @@
   let clock = new THREE.Clock();
   let baseRadius = 60;
   let stateColors = {
-    idle: { primary: new THREE.Color(0x00e5ff), secondary: new THREE.Color(0x0066ff), accent: new THREE.Color(0xffd166) },
-    listening: { primary: new THREE.Color(0x00ffc8), secondary: new THREE.Color(0x00b4d8), accent: new THREE.Color(0x10b981) },
-    thinking: { primary: new THREE.Color(0xffb703), secondary: new THREE.Color(0xff7700), accent: new THREE.Color(0x00f0ff) },
-    speaking: { primary: new THREE.Color(0x00f0ff), secondary: new THREE.Color(0xffb703), accent: new THREE.Color(0x7000ff) }
+    idle: { primary: new THREE.Color(0xff3857), secondary: new THREE.Color(0x8e102a), accent: new THREE.Color(0xffa45c) },
+    listening: { primary: new THREE.Color(0xffc04a), secondary: new THREE.Color(0xff7138), accent: new THREE.Color(0xff3c5a) },
+    thinking: { primary: new THREE.Color(0xff642e), secondary: new THREE.Color(0xc51c42), accent: new THREE.Color(0xffc04a) },
+    speaking: { primary: new THREE.Color(0xfff1df), secondary: new THREE.Color(0xff3857), accent: new THREE.Color(0xffa347) }
   };
   let targetPrimaryColor = stateColors.idle.primary.clone();
   let currentPrimaryColor = stateColors.idle.primary.clone();
@@ -27,8 +27,13 @@
   function init() {
     container = document.getElementById('jarvis-orb');
     canvas = document.getElementById('jarvis-3d-canvas');
-    if (!container || !canvas || typeof THREE === 'undefined') {
+    if (!container || !canvas) {
       setTimeout(init, 100);
+      return;
+    }
+    if (typeof THREE === 'undefined') {
+      container.classList.add('orb-fallback');
+      console.warn('[Samir Orb] Three.js did not load; using CSS fallback.');
       return;
     }
 
@@ -41,12 +46,19 @@
     camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
     camera.position.z = 210;
 
-    renderer = new THREE.WebGLRenderer({
-      canvas: canvas,
-      alpha: true,
-      antialias: true,
-      powerPreference: 'high-performance'
-    });
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas: canvas,
+        alpha: true,
+        antialias: true,
+        powerPreference: 'high-performance'
+      });
+    } catch (error) {
+      // Keep a graceful CSS orb for browsers or devices without WebGL support.
+      container.classList.add('orb-fallback');
+      console.warn('[Samir Orb] WebGL unavailable; using CSS fallback.', error);
+      return;
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
@@ -57,7 +69,7 @@
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
     scene.add(ambientLight);
 
-    const pointLight = new THREE.PointLight(0x00e5ff, 2.5, 300);
+    const pointLight = new THREE.PointLight(0xff3857, 2.5, 300);
     pointLight.position.set(0, 0, 50);
     reactorGroup.add(pointLight);
 
@@ -91,8 +103,9 @@
     const ctx = canvas.getContext('2d');
     const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
     grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    grad.addColorStop(0.25, 'rgba(0, 229, 255, 0.85)');
-    grad.addColorStop(0.65, 'rgba(0, 100, 255, 0.3)');
+    grad.addColorStop(0.2, 'rgba(255, 211, 186, 0.96)');
+    grad.addColorStop(0.52, 'rgba(255, 48, 81, 0.72)');
+    grad.addColorStop(0.78, 'rgba(160, 12, 45, 0.24)');
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 64);
@@ -100,7 +113,7 @@
   }
 
   function buildParticleCore() {
-    const particleCount = 1400;
+    const particleCount = 3400;
     coreGeometry = new THREE.BufferGeometry();
     const positions = new Float32Array(particleCount * 3);
     const originalPositions = new Float32Array(particleCount * 3);
@@ -111,7 +124,8 @@
       const v = Math.random();
       const theta = u * 2.0 * Math.PI;
       const phi = Math.acos(2.0 * v - 1.0);
-      const r = baseRadius * 0.62 * (0.85 + Math.random() * 0.3);
+      // Volumetric, soft-edged dust shell rather than a rigid geometric sphere.
+      const r = baseRadius * 0.78 * (0.68 + Math.random() * 0.54);
 
       const x = r * Math.sin(phi) * Math.cos(theta);
       const y = r * Math.sin(phi) * Math.sin(theta);
@@ -132,7 +146,7 @@
     coreGeometry.userData = { originalPositions, scales };
 
     const material = new THREE.PointsMaterial({
-      size: 3.2,
+      size: 2.5,
       map: createGlowTexture(),
       color: stateColors.idle.primary,
       transparent: true,
@@ -148,7 +162,7 @@
     const geom = new THREE.IcosahedronGeometry(baseRadius * 0.35, 1);
     const wireGeom = new THREE.WireframeGeometry(geom);
     const mat = new THREE.LineBasicMaterial({
-      color: 0x00f0ff,
+      color: 0xff5062,
       transparent: true,
       opacity: 0.75,
       blending: THREE.AdditiveBlending
@@ -174,10 +188,10 @@
     // Ring 1: Inner Gyroscope (Tilted Ring with segment markers)
     const r1Geom = new THREE.TorusGeometry(baseRadius * 0.92, 0.7, 12, 90);
     const r1Mat = new THREE.MeshBasicMaterial({
-      color: 0x00e5ff,
+      color: 0xff3857,
       wireframe: true,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.32,
       blending: THREE.AdditiveBlending
     });
     const ring1 = new THREE.Mesh(r1Geom, r1Mat);
@@ -189,11 +203,11 @@
     // Ring 2: Equatorial Tech Ring with segmented dashes
     const r2Geom = new THREE.RingGeometry(baseRadius * 1.15, baseRadius * 1.22, 64);
     const r2Mat = new THREE.MeshBasicMaterial({
-      color: 0x00a8ff,
+      color: 0xffa34a,
       side: THREE.DoubleSide,
       wireframe: true,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.24,
       blending: THREE.AdditiveBlending
     });
     const ring2 = new THREE.Mesh(r2Geom, r2Mat);
@@ -219,11 +233,11 @@
     // Ring 4: Outer HUD Tech Perimeter
     const r4Geom = new THREE.RingGeometry(baseRadius * 1.55, baseRadius * 1.57, 48);
     const r4Mat = new THREE.MeshBasicMaterial({
-      color: 0x00e5ff,
+      color: 0xff526a,
       side: THREE.DoubleSide,
       wireframe: true,
       transparent: true,
-      opacity: 0.25,
+      opacity: 0.12,
       blending: THREE.AdditiveBlending
     });
     const ring4 = new THREE.Mesh(r4Geom, r4Mat);
@@ -246,9 +260,9 @@
 
     const mat = new THREE.PointsMaterial({
       size: 1.8,
-      color: 0x00e5ff,
+      color: 0xff5365,
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.42,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
