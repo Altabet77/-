@@ -57,10 +57,15 @@ class STTService:
         # المحاولة 1: Groq Whisper
         text = await self._transcribe_groq(audio_bytes, filename, language)
 
-        # المحاولة 2: إذا فشل Groq، نلجأ إلى Gemini كـ Fallback فوري
+        # المحاولة 2: Gemini السحابي (إذا كان مُعداً)
         if not text and settings.GEMINI_API_KEY:
-            logger.info("Groq STT returned empty or failed. Attempting Gemini STT fallback...")
+            logger.info("Cloud STT returned empty or failed. Attempting Gemini STT fallback...")
             text = await self._transcribe_gemini(audio_bytes, filename)
+
+        # المحاولة 3: Faster-Whisper محلياً — لا يرسل الصوت لأي خدمة خارجية.
+        if not text and settings.LOCAL_STT_ENABLED:
+            logger.info("Cloud STT unavailable; attempting local Faster-Whisper fallback...")
+            text = await self._transcribe_local(audio_bytes, filename, language)
 
         # فلترة الهلوسات
         cleaned = self._clean_transcription(text)
@@ -99,6 +104,37 @@ class STTService:
             except Exception as e:
                 logger.warning(f"Groq STT model '{model}' error: {e}")
 
+        return ""
+
+    async def _transcribe_local(self, audio_bytes: bytes, filename: str, language: str) -> str:
+        """Optional offline STT. Install faster-whisper to enable this fallback."""
+        try:
+            import asyncio
+            import io
+            from faster_whisper import WhisperModel
+
+            # Cache the model instance; load/download only after the user enables it.
+            if not hasattr(self, "_local_model"):
+                self._local_model = WhisperModel(
+                    settings.LOCAL_STT_MODEL or "base",
+                    device="cpu",
+                    compute_type="int8",
+                )
+
+            def _run():
+                segments, _info = self._local_model.transcribe(
+                    io.BytesIO(audio_bytes),
+                    language=language or "ar",
+                    vad_filter=True,
+                    beam_size=3,
+                )
+                return " ".join(segment.text.strip() for segment in segments).strip()
+
+            return await asyncio.to_thread(_run)
+        except ImportError:
+            logger.warning("Local STT enabled but faster-whisper is not installed")
+        except Exception as e:
+            logger.warning("Local Faster-Whisper transcription failed: %s", e)
         return ""
 
     async def _transcribe_gemini(self, audio_bytes: bytes, filename: str) -> str:

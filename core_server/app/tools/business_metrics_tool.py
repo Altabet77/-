@@ -1,4 +1,4 @@
-﻿"""
+"""
 business_metrics_tool.py — سمير: تكامل الأعمال الكامل
 Stripe + Google Analytics + Instagram Graph API
 تقرير صباحي ذكي + تنبيهات anomaly

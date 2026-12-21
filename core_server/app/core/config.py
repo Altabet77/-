@@ -39,7 +39,11 @@ class Settings(BaseSettings):
     XAI_API_KEY: str = ""
     XAI_IMAGE_MODEL: str = "grok-2-image"
 
-    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
+    OLLAMA_ENABLED: bool = False
+    OLLAMA_MODEL: str = "qwen3.5:2b"
+    LOCAL_STT_ENABLED: bool = False
+    LOCAL_STT_MODEL: str = "base"
 
     # DuckDuckGo AI (duck.ai) — مجاني بدون مفتاح API
     DUCKAI_MODEL: str = "gpt-4o-mini"

@@ -16,9 +16,10 @@ from app.ai.claude_provider import ClaudeProvider
 from app.ai.openai_provider import OpenAIProvider, OpenAICompatibleProvider
 from app.ai.qwen_provider import QwenProvider
 from app.ai.duckai_provider import DuckAIProvider
+from app.ai.ollama_provider import OllamaProvider
 from app.ai.strategic_planner import strategic_planner
 from app.core.config import settings
-
+from app.core.jarvis import JARVIS_PERSONALITY_ADDON
 logger = logging.getLogger("samir.ai.orchestrator")
 
 SAMIR_SYSTEM_PROMPT = """# شخصية سمير (Samir AI) | أسلوب التواصل
@@ -263,10 +264,10 @@ _ROUTING_MAP: Dict[str, List[str]] = {
     "arabic_complex":   ["qwen", "gemini", "claude", "groq", "openai", "duckai"],
     "creative":         ["qwen", "gemini", "claude", "openai", "groq", "duckai"],
     "deep_analysis":    ["qwen", "gemini", "claude", "openai", "groq", "duckai"],
-    "fast_chat":        ["groq", "gemini", "qwen", "duckai", "claude", "openai"],
+    "fast_chat":        ["groq", "gemini", "qwen", "duckai", "claude", "openai", "ollama"],
     # التحكم بالنظام وفتح التطبيقات: Gemini و Qwen أولاً
-    "system_control":   ["gemini", "qwen", "claude", "groq", "openai"],
-    "general":          ["groq", "gemini", "qwen", "duckai", "claude", "openai"],
+    "system_control":   ["gemini", "qwen", "claude", "groq", "openai", "ollama"],
+    "general":          ["groq", "gemini", "qwen", "duckai", "claude", "openai", "ollama"],
 }
 
 _MODEL_LABELS: Dict[str, str] = {
@@ -276,6 +277,7 @@ _MODEL_LABELS: Dict[str, str] = {
     "openai": "GPT-4o 🧠 (تحليل شامل)",
     "qwen":   "Qwen 🌐 (عربي معقد ورياضيات)",
     "duckai": "DuckAI 🦆 (مجاني بدون مفتاح API)",
+    "ollama": "Ollama 🏠 (محلي دون إنترنت)",
 }
 
 
@@ -426,6 +428,14 @@ class AIOrchestrator:
             except Exception as e:
                 logger.warning(f"Failed to initialize DuckAI provider: {e}")
 
+        # 7. Local-first fallback (opt-in; no prompt leaves the machine)
+        if settings.OLLAMA_ENABLED:
+            try:
+                self.providers["ollama"] = OllamaProvider()
+                logger.info("Local Ollama provider ready (%s)", settings.OLLAMA_MODEL)
+            except Exception as e:
+                logger.warning(f"Failed to initialize Ollama provider: {e}")
+
     def reload_providers(self):
         """إعادة فحص وتهيئة جميع المزودين ديناميكياً دون إعادة تشغيل"""
         self.providers.clear()
@@ -488,6 +498,15 @@ class AIOrchestrator:
                 "active": "duckai" in self.providers,
                 "description": "مجاني تماماً بدون مفتاح API — GPT-4o-mini, Claude, Llama عبر DuckDuckGo",
                 "best_for": ["محادثة مجانية", "أسئلة عامة", "بديل احتياطي"],
+            },
+            "ollama": {
+                "name": "Ollama (محلي)",
+                "icon": "🏠",
+                "model": settings.OLLAMA_MODEL,
+                "configured": settings.OLLAMA_ENABLED,
+                "active": "ollama" in self.providers,
+                "description": "نموذج محلي خاص — يعمل دون إنترنت بعد تنزيل النموذج",
+                "best_for": ["الخصوصية", "العمل دون إنترنت", "احتياطي محلي"],
             },
         }
         return {
@@ -554,7 +573,7 @@ class AIOrchestrator:
 
 """
 
-        system_content = manual_rules_banner + SAMIR_SYSTEM_PROMPT
+        system_content = manual_rules_banner + SAMIR_SYSTEM_PROMPT + "\n\n" + JARVIS_PERSONALITY_ADDON
 
         # حقن الوقت والتاريخ الحي الحالي في جهاز المستخدم
         try:
@@ -811,7 +830,7 @@ class AIOrchestrator:
 
                 # Fallback للنماذج البديلة (تشمل duckai المجاني كصمام أمان)
                 fallback_candidates = [
-                    p_name for p_name in ["gemini", "groq", "qwen", "claude", "openai", "duckai"]
+                    p_name for p_name in ["gemini", "groq", "qwen", "claude", "openai", "duckai", "ollama"]
                     if p_name in self.providers and self.providers[p_name] != provider
                 ]
                 fallback_success = False
@@ -834,7 +853,7 @@ class AIOrchestrator:
                 # إن فشلت جميع المحاولات مع السياق الطويل/الأدوات، نحاول طلباً مختصراً بدون أدوات حتى لا يرى المستخدم خطأ
                 if not fallback_success and len(messages) >= 2:
                     compact_messages = [messages[0], messages[-1]]
-                    for fb_name in ["gemini", "groq", "duckai"]:
+                    for fb_name in ["gemini", "groq", "duckai", "ollama"]:
                         if fb_name in self.providers:
                             try:
                                 logger.info(f"Emergency compact fallback -> {fb_name}")

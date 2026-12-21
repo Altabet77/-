@@ -1,4 +1,4 @@
-﻿"""
+"""
 terminal_tool.py — سمير: الوصول الكامل للـ Terminal
 تشغيل أوامر PowerShell / Python / Node بشكل آمن مع نظام موافقة
 """
