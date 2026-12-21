@@ -7,11 +7,12 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from app.ai.orchestrator import orchestrator
 from app.core.config import settings, BASE_DIR
+from app.core.paths import env_file_path
 
 logger = logging.getLogger("samir.api.providers")
 router = APIRouter(prefix="/providers", tags=["AI Providers & Models"])
 
-ENV_FILE_PATH = BASE_DIR / ".env"
+ENV_FILE_PATH = env_file_path()
 
 
 class SetDefaultProviderRequest(BaseModel):

@@ -14,13 +14,15 @@ import httpx
 from PIL import Image
 import io
 
+from app.core.paths import data_path
+
 from app.tools.base_tool import tool_registry
 from app.core.config import settings
 
 logger = logging.getLogger("samir.tools.image_gen")
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-IMAGES_DIR = BASE_DIR / "web_console" / "generated"
+IMAGES_DIR = data_path("generated")
 IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
 AUTO1111_URL = os.getenv("AUTO1111_URL", "http://127.0.0.1:7860")
@@ -1105,7 +1107,7 @@ def _resolve_source_image_path(image_source: str = "", session_id: Optional[str]
             if cand.exists():
                 return cand
         if "/uploads/" in clean:
-            cand_up = BASE_DIR / "data" / "uploads" / clean.split("/uploads/", 1)[1].split("?")[0]
+            cand_up = data_path("uploads") / clean.split("/uploads/", 1)[1].split("?")[0]
             if cand_up.exists():
                 return cand_up
         cand_name = IMAGES_DIR / Path(clean).name
@@ -1130,7 +1132,7 @@ def _resolve_source_image_path(image_source: str = "", session_id: Optional[str]
         generated_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         return generated_files[0]
 
-    uploads_dir = BASE_DIR / "data" / "uploads"
+    uploads_dir = data_path("uploads")
     if uploads_dir.exists():
         up_files = [f for f in uploads_dir.iterdir() if f.is_file() and f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
         if up_files:

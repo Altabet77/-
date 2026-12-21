@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from app.core.paths import data_path, env_file_path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -60,13 +61,13 @@ class Settings(BaseSettings):
     TTS_VOLUME: str = "+0%"
 
     # Storage
-    DB_PATH: str = str(BASE_DIR / "data" / "samir.db")
+    DB_PATH: str = str(data_path("samir.db"))
 
     # Cloudflare Tunnel for Remote Mobile Access
     ENABLE_TUNNEL: bool = True
 
     model_config = SettingsConfigDict(
-        env_file=str(BASE_DIR / ".env"),
+        env_file=str(env_file_path()),
         env_file_encoding="utf-8",
         extra="ignore"
     )

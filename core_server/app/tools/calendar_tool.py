@@ -10,12 +10,14 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from app.core.paths import data_path
+
 from app.tools.base_tool import tool_registry
 
 logger = logging.getLogger('samir.tools.calendar')
 
-CALENDAR_CREDS_PATH = Path('./data/gmail_credentials.json')
-CALENDAR_TOKEN_PATH = Path('./data/calendar_token.json')
+CALENDAR_CREDS_PATH = data_path("gmail_credentials.json")
+CALENDAR_TOKEN_PATH = data_path("calendar_token.json")
 CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar']
 
 

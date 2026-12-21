@@ -1,226 +1,268 @@
 const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, session } = require('electron');
 const path = require('path');
-const { spawn, exec } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 
-// ─── Constants ───────────────────────────────────────────────────────────────
-const PORT = 8000;
-const SERVER_URL = `http://localhost:${PORT}`;
-const BASE_DIR = path.join(__dirname, '..');
-const CORE_DIR = path.join(BASE_DIR, 'core_server');
-const ICON_PATH = path.join(BASE_DIR, 'samir.ico');
-const VENV_PYTHON = path.join(CORE_DIR, '.venv', 'Scripts', 'python.exe');
-const RUN_SERVER = path.join(CORE_DIR, 'run_server.py');
-
+const PORT = Number(process.env.SAMIR_PORT || 8000);
+const SERVER_URL = `http://127.0.0.1:${PORT}`;
+const DEV_ROOT = path.resolve(__dirname, '..');
+// Stable writable location for the database, models, uploads, credentials, and logs.
+app.setPath('userData', path.join(app.getPath('appData'), 'Samir AI'));
+const ICON_PATH = app.isPackaged
+  ? path.join(process.resourcesPath, 'samir.ico')
+  : path.join(DEV_ROOT, 'samir.ico');
 let mainWindow = null;
 let tray = null;
 let serverProcess = null;
+let ownsServer = false;
 let isQuitting = false;
+let serverLog = null;
 
-// ─── Server Management ────────────────────────────────────────────────────────
+function getCoreDir() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'core_server')
+    : path.join(DEV_ROOT, 'core_server');
+}
+
+function getUserDataDir() {
+  return path.join(app.getPath('userData'), 'data');
+}
+
 function isServerReady() {
   return new Promise((resolve) => {
     const req = http.get(`${SERVER_URL}/health`, (res) => {
-      resolve(res.statusCode === 200);
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { body += chunk; });
+      res.on('end', () => {
+        try {
+          const health = JSON.parse(body);
+          const assistant = String(health.assistant || '').toLowerCase();
+          resolve(res.statusCode === 200 && assistant.includes('samir') &&
+            ['ok', 'healthy'].includes(String(health.status || '').toLowerCase()));
+        } catch (_) {
+          resolve(false);
+        }
+      });
     });
     req.on('error', () => resolve(false));
-    req.setTimeout(1500, () => { req.destroy(); resolve(false); });
+    req.setTimeout(1600, () => { req.destroy(); resolve(false); });
   });
 }
 
+function getPythonCommand(coreDir) {
+  const venvRoots = [coreDir, path.dirname(getUserDataDir())];
+  for (const root of venvRoots) {
+    const venvPython = process.platform === 'win32'
+      ? path.join(root, '.venv', 'Scripts', 'python.exe')
+      : path.join(root, '.venv', 'bin', 'python');
+    if (fs.existsSync(venvPython)) return { command: venvPython, args: [] };
+  }
+  const configured = process.env.SAMIR_PYTHON;
+  return {
+    command: configured || (process.platform === 'win32' ? 'python' : 'python3'),
+    args: [],
+  };
+}
+
 async function startServer() {
-  const ready = await isServerReady();
-  if (ready) {
-    console.log('[Samir] Server already running.');
+  if (await isServerReady()) {
+    console.log('[Samir] A Samir backend is already running.');
+    ownsServer = false;
     return true;
   }
 
-  console.log('[Samir] Starting Python backend (24/7 mode)...');
-  const pyExe = fs.existsSync(VENV_PYTHON) ? VENV_PYTHON : 'python';
-
-  serverProcess = spawn(pyExe, [RUN_SERVER], {
-    cwd: CORE_DIR,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  });
-  if (serverProcess.unref) {
-    serverProcess.unref();
+  const coreDir = getCoreDir();
+  const runServer = path.join(coreDir, 'run_server.py');
+  const dataDir = getUserDataDir();
+  const userDir = path.dirname(dataDir);
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(userDir, { recursive: true });
+  if (!fs.existsSync(runServer)) {
+    console.error(`[Samir] Backend files not found: ${runServer}`);
+    return false;
   }
 
-  serverProcess.on('exit', (code) => {
-    console.log(`[Samir] Server process exited with code ${code}`);
-  });
+  const { command, args } = getPythonCommand(coreDir);
+  const logPath = path.join(userDir, 'samir-server.log');
+  serverLog = fs.createWriteStream(logPath, { flags: 'a' });
+  console.log(`[Samir] Starting backend with ${command}; logs: ${logPath}`);
 
-  // Wait up to 20s for server to be ready
-  for (let i = 0; i < 40; i++) {
-    await new Promise(r => setTimeout(r, 500));
+  try {
+    serverProcess = spawn(command, [...args, runServer], {
+      cwd: userDir,
+      env: {
+        ...process.env,
+        SAMIR_DESKTOP: '1',
+        SAMIR_DATA_DIR: dataDir,
+        SAMIR_ENV_FILE: path.join(userDir, '.env'),
+        DB_PATH: path.join(dataDir, 'samir.db'),
+        HOST: '127.0.0.1',
+        PORT: String(PORT),
+        ENABLE_TUNNEL: process.env.SAMIR_ENABLE_TUNNEL || 'false',
+        PYTHONPATH: [coreDir, process.env.PYTHONPATH || ''].filter(Boolean).join(path.delimiter),
+        PYTHONIOENCODING: 'utf-8',
+      },
+      detached: true,
+      stdio: ['ignore', serverLog, serverLog],
+      windowsHide: true,
+    });
+  } catch (error) {
+    console.error('[Samir] Could not spawn Python backend:', error);
+    serverLog.end();
+    serverLog = null;
+    return false;
+  }
+
+  ownsServer = true;
+  const child = serverProcess;
+  child.on('error', (error) => {
+    console.error('[Samir] Backend process error:', error);
+    if (serverLog && !serverLog.destroyed) serverLog.write(`${error.stack || error}\n`);
+  });
+  child.on('exit', (code) => {
+    console.log(`[Samir] Backend exited with code ${code}`);
+    if (serverProcess === child) {
+      serverProcess = null;
+      ownsServer = false;
+      if (serverLog && !serverLog.destroyed) serverLog.end();
+      serverLog = null;
+    }
+  });
+  child.unref();
+
+  for (let i = 0; i < 60; i++) {
+    await new Promise(resolve => setTimeout(resolve, 500));
     if (await isServerReady()) {
-      console.log('[Samir] Server is ready!');
+      console.log('[Samir] Backend is ready.');
       return true;
     }
+    if (child.exitCode !== null) break;
   }
-  console.error('[Samir] Server failed to start in time.');
+  console.error(`[Samir] Backend did not become ready. Check ${logPath}`);
   return false;
 }
 
 function stopServer() {
-  if (serverProcess) {
-    try {
-      process.kill(serverProcess.pid);
-    } catch (e) {}
-    serverProcess = null;
+  if (!serverProcess || !ownsServer || !serverProcess.pid) {
+    console.log('[Samir] No backend process owned by this desktop app to stop.');
+    return;
   }
-  // Also kill any lingering process on port 8000
-  exec(`powershell -Command "Get-NetTCPConnection -LocalPort ${PORT} -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"`);
+  const pid = serverProcess.pid;
+  console.log(`[Samir] Stopping its own backend process ${pid}.`);
+  if (process.platform === 'win32') {
+    execFile('taskkill', ['/pid', String(pid), '/t', '/f'], (error) => {
+      if (error) console.warn('[Samir] taskkill:', error.message);
+    });
+  } else {
+    try { process.kill(-pid, 'SIGTERM'); }
+    catch (_) { try { process.kill(pid, 'SIGTERM'); } catch (_) {} }
+  }
 }
 
-// ─── Window Management ────────────────────────────────────────────────────────
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1400,
-    height: 900,
-    minWidth: 900,
-    minHeight: 600,
-    frame: false,           // نافذة مخصصة — JARVIS HUD titlebar
-    transparent: false,     // غير شفافة لضمان السرعة الفائقة 60fps وعدم التعليق على ويندوز
-    backgroundColor: '#000814',
+    width: 1440,
+    height: 940,
+    minWidth: 920,
+    minHeight: 620,
+    frame: false,
+    backgroundColor: '#060b16',
     hasShadow: true,
     resizable: true,
     titleBarStyle: 'hidden',
     icon: ICON_PATH,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false,   // للوصول للـ localhost API
+      webSecurity: true,
     },
-    show: false,            // نظهر عند الجاهزية مع timeout احتياطي
   });
 
-  // تفعيل ومنح صلاحية الميكروفون والصوت تلقائياً لنافذة سمير
-  session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
-    if (permission === 'media') return true;
-    return false;
+  const isSamirOrigin = (value) => {
+    try { return new URL(value).origin === SERVER_URL; }
+    catch (_) { return false; }
+  };
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) =>
+    permission === 'media' && isSamirOrigin(requestingOrigin));
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details = {}) =>
+    callback(permission === 'media' && isSamirOrigin(details.requestingUrl || '')));
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url) && !isSamirOrigin(url)) shell.openExternal(url);
+    return { action: 'deny' };
   });
-  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    if (permission === 'media') return callback(true);
-    callback(false);
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isSamirOrigin(url)) {
+      event.preventDefault();
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    }
   });
 
   mainWindow.loadURL(SERVER_URL);
-
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-    mainWindow.focus();
+    if (mainWindow) { mainWindow.show(); mainWindow.focus(); }
   });
-
-  // صمام أمان لإظهار النافذة فوراً حتى لو تأخر حدث ready-to-show
   setTimeout(() => {
-    if (mainWindow && !mainWindow.isVisible()) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  }, 1200);
+    if (mainWindow && !mainWindow.isVisible()) { mainWindow.show(); mainWindow.focus(); }
+  }, 1500);
 
-  // عند الضغط على X، نخفي في الـ tray بدلاً من الإغلاق
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
       event.preventDefault();
       mainWindow.hide();
-      tray && tray.displayBalloon && tray.displayBalloon({
+      if (tray && tray.displayBalloon) tray.displayBalloon({
         title: 'سمير في الخلفية',
-        content: 'سمير لا يزال يعمل في الخلفية. اضغط على الأيقونة لإظهاره.',
+        content: 'سمير ما زال يعمل. اضغط على أيقونته في شريط المهام لإظهاره.',
         iconType: 'info',
       });
     }
   });
-
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-  });
-
-  // DevTools in dev mode
-  if (process.argv.includes('--dev')) {
-    mainWindow.webContents.openDevTools({ mode: 'detach' });
-  }
-
+  mainWindow.on('closed', () => { mainWindow = null; });
+  if (process.argv.includes('--dev')) mainWindow.webContents.openDevTools({ mode: 'detach' });
   return mainWindow;
 }
 
 function showWindow() {
-  if (mainWindow) {
+  if (!mainWindow) createWindow();
+  else {
+    if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
-    if (mainWindow.isMinimized()) mainWindow.restore();
-  } else {
-    createWindow();
   }
 }
 
-// ─── System Tray ─────────────────────────────────────────────────────────────
 function createTray() {
-  let trayIcon;
+  let icon;
   try {
-    trayIcon = nativeImage.createFromPath(ICON_PATH);
-    if (trayIcon.isEmpty()) throw new Error('empty');
-    trayIcon = trayIcon.resize({ width: 16, height: 16 });
-  } catch (e) {
-    // أيقونة افتراضية مُولَّدة إذا ما لقينا الملف
-    trayIcon = nativeImage.createEmpty();
-  }
+    icon = nativeImage.createFromPath(ICON_PATH);
+    if (icon.isEmpty()) throw new Error('icon unavailable');
+    icon = icon.resize({ width: 16, height: 16 });
+  } catch (_) { icon = nativeImage.createEmpty(); }
 
-  tray = new Tray(trayIcon);
+  tray = new Tray(icon);
   tray.setToolTip('سمير — المساعد الذكي');
-
-  const contextMenu = Menu.buildFromTemplate([
-    {
-      label: '🤖 فتح سمير',
-      click: showWindow,
-      bold: true,
-    },
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'فتح سمير', click: showWindow, bold: true },
     { type: 'separator' },
-    {
-      label: '🔄 إعادة تشغيل الخادم',
-      click: async () => {
-        stopServer();
-        await new Promise(r => setTimeout(r, 1000));
-        await startServer();
-        if (mainWindow) mainWindow.reload();
-      },
-    },
-    {
-      label: '📁 فتح مجلد سمير',
-      click: () => shell.openPath(BASE_DIR),
-    },
+    { label: 'إعادة تشغيل الخادم', click: async () => {
+      stopServer();
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      await startServer();
+      if (mainWindow) mainWindow.reload();
+    } },
+    { label: 'فتح مجلد بيانات سمير', click: () => shell.openPath(app.getPath('userData')) },
     { type: 'separator' },
-    {
-      label: '❌ إغلاق واجهة سمير (السيرفر يستمر 24/7)',
-      click: () => {
-        isQuitting = true;
-        app.quit();
-      },
-    },
-    {
-      label: '⛔ إيقاف سمير والسيرفر نهائياً',
-      click: () => {
-        isQuitting = true;
-        stopServer();
-        app.quit();
-      },
-    },
-  ]);
-
-  tray.setContextMenu(contextMenu);
+    { label: 'إغلاق الواجهة (يبقى الخادم بالخلفية)', click: () => { isQuitting = true; app.quit(); } },
+    { label: 'إيقاف سمير والخادم', click: () => { stopServer(); isQuitting = true; app.quit(); } },
+  ]));
   tray.on('double-click', showWindow);
   tray.on('click', showWindow);
-
-  return tray;
 }
 
-// ─── IPC Handlers (للتواصل مع الـ window) ────────────────────────────────────
 ipcMain.on('window-minimize', () => mainWindow && mainWindow.minimize());
 ipcMain.on('window-maximize', () => {
   if (!mainWindow) return;
@@ -230,52 +272,31 @@ ipcMain.on('window-close', () => mainWindow && mainWindow.hide());
 ipcMain.on('window-hide-tray', () => mainWindow && mainWindow.hide());
 ipcMain.handle('is-maximized', () => mainWindow ? mainWindow.isMaximized() : false);
 
-// ─── App Events ───────────────────────────────────────────────────────────────
 app.whenReady().then(async () => {
-  // منع تشغيل نسخ متعددة
   const lock = app.requestSingleInstanceLock();
-  if (!lock) {
-    app.quit();
-    return;
-  }
+  if (!lock) { app.quit(); return; }
+  app.on('second-instance', showWindow);
 
-  app.on('second-instance', () => showWindow());
-
-  // تشغيل الخادم أولاً
-  const serverReady = await startServer();
-
-  // إنشاء الـ tray أولاً (يشتغل حتى لو ما فتحنا النافذة)
+  const ready = await startServer();
   createTray();
-
-  // إنشاء النافذة
   createWindow();
-
-  if (!serverReady) {
+  if (!ready && mainWindow) {
     mainWindow.loadFile(path.join(__dirname, 'loading.html'));
-    // إعادة المحاولة في الخلفية
     const retry = setInterval(async () => {
+      if (!mainWindow) { clearInterval(retry); return; }
       if (await isServerReady()) {
         clearInterval(retry);
-        mainWindow && mainWindow.loadURL(SERVER_URL);
+        mainWindow.loadURL(SERVER_URL);
       }
-    }, 2000);
+    }, 3000);
   }
-
   app.on('activate', showWindow);
 });
 
 app.on('window-all-closed', () => {
-  // على Windows/Linux لا نغلق التطبيق عند إغلاق النوافذ — نبقى في الـ tray
-  if (process.platform !== 'darwin') {
-    // لا نفعل شيء — التطبيق يبقى في الـ system tray
-  }
+  // Keep the desktop assistant available from the system tray.
 });
-
-app.on('before-quit', () => {
-  isQuitting = true;
-});
-
+app.on('before-quit', () => { isQuitting = true; });
 app.on('will-quit', () => {
-  // السيرفر يبقى شغال في الخلفية 24/7 دون انقطاع
-  console.log('[Samir] Electron UI closed. Server continues running 24/7 in background.');
+  console.log('[Samir] Desktop UI closed; its background service stays available until explicitly stopped.');
 });
