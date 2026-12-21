@@ -31,7 +31,7 @@ npm ci
 npm run build:win
 ```
 
-Artifacts are written to `electron_app/dist/`: an NSIS setup executable and a portable executable. The installer bundles Samir's Python source but intentionally does not bundle Python itself or install Python dependencies automatically. On a clean machine, install Python 3.11–3.13 and create the app-data environment, then install the packaged backend requirements (adjust the install path if you chose another folder):
+Artifacts are written to `electron_app/dist/`: `Samir-Setup-2.0.0-x64.exe` (NSIS installer) and `Samir-Portable-2.0.0-x64.exe` (portable executable). The installer bundles Samir's Python source but intentionally does not bundle Python itself or install Python dependencies automatically. On a clean machine, install Python 3.11–3.13 and create the app-data environment, then install the packaged backend requirements (adjust the install path if you chose another folder):
 
 ```bat
 py -3.11 -m venv "%APPDATA%\Samir AI\.venv"

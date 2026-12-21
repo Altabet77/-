@@ -68,7 +68,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Samir AI"
+      "shortcutName": "Samir AI",
+      "artifactName": "Samir-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Samir-Portable-${version}-${arch}.${ext}"
     }
   }
 }
