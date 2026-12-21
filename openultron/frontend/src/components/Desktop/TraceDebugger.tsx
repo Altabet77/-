@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type React from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { tx, txf } from '../../lib/i18n';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -376,7 +377,7 @@ function StepDataView({ data }: { data: TraceStepData }) {
           style={styles.expandButton}
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? 'Show less' : `Show ${entries.length - 3} more fields...`}
+          {expanded ? tx('Show less') : txf('Show {n} more fields...', { n: entries.length - 3 })}
         </button>
       )}
     </div>
@@ -486,8 +487,8 @@ export function TraceDebugger({ apiUrl }: { apiUrl: string }) {
         <div style={styles.emptyState}>
           <div style={styles.emptyIcon}>&#x1F50D;</div>
           <div style={styles.emptyText}>
-            No traces available.<br />
-            Traces are recorded when queries are processed through the system.
+            {tx('No traces available.')}<br />
+            {tx('Traces are recorded when queries are processed through the system.')}
           </div>
         </div>
       </div>
@@ -499,7 +500,7 @@ export function TraceDebugger({ apiUrl }: { apiUrl: string }) {
       {/* Left panel - trace list */}
       <div style={styles.listPanel}>
         <div style={styles.listHeader}>
-          <h2 style={styles.listTitle}>Traces</h2>
+          <h2 style={styles.listTitle}>{tx('Traces')}</h2>
           <p style={styles.listSubtitle}>{traces.length} recent traces</p>
         </div>
 
@@ -544,12 +545,12 @@ export function TraceDebugger({ apiUrl }: { apiUrl: string }) {
       <div style={styles.detailPanel}>
         {!selectedId && (
           <div style={styles.placeholder}>
-            Select a trace from the list to inspect its steps.
+            {tx('Select a trace from the list to inspect its steps.')}
           </div>
         )}
 
         {selectedId && detailLoading && (
-          <div style={styles.placeholder}>Loading trace...</div>
+          <div style={styles.placeholder}>{tx('Loading trace...')}</div>
         )}
 
         {selectedId && !detailLoading && traceDetail && (
@@ -588,7 +589,7 @@ export function TraceDebugger({ apiUrl }: { apiUrl: string }) {
             <div style={styles.detailScroll}>
               {traceDetail.steps.length === 0 ? (
                 <div style={styles.placeholder}>
-                  This trace contains no steps.
+                  {tx('This trace contains no steps.')}
                 </div>
               ) : (
                 <div style={styles.timelineContainer}>

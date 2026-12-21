@@ -1,10 +1,11 @@
 import { DollarSign, TrendingDown, Cloud, HardDrive } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
+import { tx } from '../../lib/i18n';
 
 const CLOUD_PRICING = [
-  { name: 'GPT-5.6 Sol', input: 5.00, output: 30.00 },
-  { name: 'Claude Fable 5', input: 10.00, output: 50.00 },
-  { name: 'Gemini 3.1 Pro', input: 2.00, output: 12.00 },
+  { name: tx('GPT-5.6 Sol'), input: 5.00, output: 30.00 },
+  { name: tx('Claude Fable 5'), input: 10.00, output: 50.00 },
+  { name: tx('Gemini 3.1 Pro'), input: 2.00, output: 12.00 },
 ];
 
 export function CostComparison() {
@@ -15,10 +16,10 @@ export function CostComparison() {
       <div className="hud-panel p-6">
         <h3 className="hud-label flex items-center gap-2 mb-4">
           <DollarSign size={12} style={{ color: 'var(--color-success)' }} />
-          Cost Comparison
+          {tx('Cost Comparison')}
         </h3>
         <div className="h-48 flex items-center justify-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
-          <span className="hud-mono">awaiting first inference…</span>
+          <span className="hud-mono">{tx('awaiting first inference…')}</span>
         </div>
       </div>
     );
@@ -31,7 +32,7 @@ export function CostComparison() {
     <div className="hud-panel p-6">
       <h3 className="hud-label flex items-center gap-2 mb-4">
         <DollarSign size={12} style={{ color: 'var(--color-success)' }} />
-        Cost Comparison*
+        {tx('Cost Comparison*')}
       </h3>
 
       {/* Local stats */}
@@ -42,7 +43,7 @@ export function CostComparison() {
         <HardDrive size={18} style={{ color: 'var(--color-accent)' }} />
         <div className="flex-1">
           <div className="text-sm font-medium" style={{ color: 'var(--color-text)' }}>
-            Local (your hardware)
+            {tx('Local (your hardware)')}
           </div>
           <div className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
             {savings.total_calls} requests &middot; {savings.total_tokens.toLocaleString()} tokens
@@ -53,7 +54,7 @@ export function CostComparison() {
             ${savings.local_cost.toFixed(4)}
           </div>
           <div className="text-[10px]" style={{ color: 'var(--color-text-tertiary)' }}>
-            electricity only
+            {tx('electricity only')}
           </div>
         </div>
       </div>
@@ -93,7 +94,7 @@ export function CostComparison() {
 
       <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
         <p className="text-[10px] leading-relaxed" style={{ color: 'var(--color-text-tertiary)' }}>
-          *Savings estimates assume local models (e.g. Qwen, Nemotron, Kimi) produce roughly the same number of tokens per request, on average, as closed-source cloud models.
+          {tx('*Savings estimates assume local models (e.g. Qwen, Nemotron, Kimi) produce roughly the same number of tokens per request, on average, as closed-source cloud models.')}
         </p>
       </div>
     </div>

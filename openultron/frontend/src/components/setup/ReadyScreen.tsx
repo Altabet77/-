@@ -1,5 +1,6 @@
 import { Sparkles, MessageSquare, ArrowRight } from 'lucide-react';
 import { SOURCE_CATALOG } from '../../types/connectors';
+import { tx } from '../../lib/i18n';
 
 // ---------------------------------------------------------------------------
 // Starter queries
@@ -108,12 +109,12 @@ export function ReadyScreen({
       {/* Headline */}
       <div>
         <h2 className="text-2xl font-bold mb-2" style={{ color: 'var(--color-text)' }}>
-          You're all set!
+          {tx('You\'re all set!')}
         </h2>
         <p className="text-sm max-w-sm" style={{ color: 'var(--color-text-secondary)' }}>
           {connectedCards.length > 0
             ? `Connected ${connectedCards.length} source${connectedCards.length !== 1 ? 's' : ''}: ${connectedCards.map((c) => c!.display_name).join(', ')}.`
-            : 'Your personal AI is ready to help.'}
+            : tx('Your personal AI is ready to help.')}
           {' '}Ask anything about your work and life.
         </p>
       </div>
@@ -122,7 +123,7 @@ export function ReadyScreen({
       <div className="w-full max-w-sm flex flex-col gap-2">
         <p className="text-xs font-semibold uppercase tracking-wider mb-1 text-start"
           style={{ color: 'var(--color-text-tertiary)' }}>
-          Try asking
+          {tx('Try asking')}
         </p>
         {starters.map((q) => (
           <StarterCard key={q} query={q} onSelect={onStart} />
@@ -135,7 +136,7 @@ export function ReadyScreen({
         className="px-8 py-3 rounded-xl font-semibold text-sm transition-all"
         style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)' }}
       >
-        Open Chat
+        {tx('Open Chat')}
       </button>
     </div>
   );

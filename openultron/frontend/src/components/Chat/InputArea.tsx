@@ -21,6 +21,7 @@ import type {
   TokenUsage,
   ToolCallInfo,
 } from '../../types';
+import { tx } from '../../lib/i18n';
 
 // While Deep Research is toggled on, poll connected sources for sync
 // progress so we can surface "Searching over N items — sync in progress"
@@ -649,8 +650,8 @@ export function InputArea() {
       </div>
       <div className="flex items-center justify-center mt-2 text-[11px]" style={{ color: 'var(--color-text-tertiary)' }}>
         <span>
-          <kbd className="font-mono">Enter</kbd> {t('chat.enterToSend')}{' '}
-          <kbd className="font-mono">Shift+Enter</kbd> {t('chat.shiftEnterNewline')}
+          <kbd className="font-mono">{tx('Enter')}</kbd> {t('chat.enterToSend')}{' '}
+          <kbd className="font-mono">{tx('Shift+Enter')}</kbd> {t('chat.shiftEnterNewline')}
         </span>
       </div>
     </div>

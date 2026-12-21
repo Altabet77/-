@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ResearchSearchTrace, TimeRange } from '../../types';
+import { tx } from '../../lib/i18n';
 
 interface Props {
   traces: ResearchSearchTrace[];
@@ -171,7 +172,7 @@ export function ResearchTimeline({ traces, isLive, hasContent }: Props) {
               boxShadow: '0 0 0 3px var(--color-accent-subtle)',
             }}
           />
-          <StatusLine text="Analyzing query" />
+          <StatusLine text={tx('Analyzing query')} />
         </div>
       </div>
     );
@@ -192,7 +193,7 @@ export function ResearchTimeline({ traces, isLive, hasContent }: Props) {
           border: 'none',
           padding: 0,
         }}
-        title={expanded ? 'Collapse search trace' : 'Expand search trace'}
+        title={expanded ? tx('Collapse search trace') : tx('Expand search trace')}
       >
         <span>{summary}</span>
         <Chevron size={12} />
@@ -225,7 +226,7 @@ export function ResearchTimeline({ traces, isLive, hasContent }: Props) {
                     boxShadow: '0 0 0 3px var(--color-accent-subtle)',
                   }}
                 />
-                <StatusLine text="Synthesizing findings" />
+                <StatusLine text={tx('Synthesizing findings')} />
               </div>
             )}
           </div>

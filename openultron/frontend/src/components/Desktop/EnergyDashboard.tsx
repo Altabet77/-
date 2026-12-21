@@ -10,6 +10,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
+import { tx } from '../../lib/i18n';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -196,9 +197,9 @@ function formatTimestamp(ts: string): string {
 }
 
 function thermalIndicator(avgPower: number): { label: string; color: string } {
-  if (avgPower < 50) return { label: 'Cool', color: colors.green };
-  if (avgPower < 150) return { label: 'Warm', color: colors.yellow };
-  return { label: 'Hot', color: colors.red };
+  if (avgPower < 50) return { label: tx('Cool'), color: colors.green };
+  if (avgPower < 150) return { label: tx('Warm'), color: colors.yellow };
+  return { label: tx('Hot'), color: colors.red };
 }
 
 // ---------------------------------------------------------------------------
@@ -264,13 +265,13 @@ export function EnergyDashboard({ apiUrl }: { apiUrl: string }) {
     return (
       <div style={styles.container}>
         <div style={styles.header}>
-          <h2 style={styles.title}>Energy Monitor</h2>
+          <h2 style={styles.title}>{tx('Energy Monitor')}</h2>
         </div>
         <div style={styles.emptyState}>
           <div style={styles.emptyIcon}>&#x26A1;</div>
           <div style={styles.emptyText}>
-            No energy data available.<br />
-            Ensure an energy monitor backend (NVIDIA, AMD, Apple, or RAPL) is configured.
+            {tx('No energy data available.')}<br />
+            {tx('Ensure an energy monitor backend (NVIDIA, AMD, Apple, or RAPL) is configured.')}
           </div>
         </div>
       </div>
@@ -291,7 +292,7 @@ export function EnergyDashboard({ apiUrl }: { apiUrl: string }) {
 
       {/* Header */}
       <div style={styles.header}>
-        <h2 style={styles.title}>Energy Monitor</h2>
+        <h2 style={styles.title}>{tx('Energy Monitor')}</h2>
         <span style={styles.liveBadge}>
           <span style={styles.liveDot} />
           Live - {REFRESH_INTERVAL_MS / 1000}s
@@ -304,7 +305,7 @@ export function EnergyDashboard({ apiUrl }: { apiUrl: string }) {
       {/* Summary cards */}
       <div style={styles.statsGrid}>
         <div style={styles.statCard}>
-          <div style={styles.statLabel}>Total Energy</div>
+          <div style={styles.statLabel}>{tx('Total Energy')}</div>
           <div style={styles.statValue}>
             {energyData?.total_energy_j !== undefined
               ? formatEnergy(energyData.total_energy_j)
@@ -313,7 +314,7 @@ export function EnergyDashboard({ apiUrl }: { apiUrl: string }) {
         </div>
 
         <div style={styles.statCard}>
-          <div style={styles.statLabel}>Energy per Token</div>
+          <div style={styles.statLabel}>{tx('Energy per Token')}</div>
           <div style={styles.statValue}>
             {energyData?.energy_per_token_j !== undefined ? (
               <>
@@ -327,7 +328,7 @@ export function EnergyDashboard({ apiUrl }: { apiUrl: string }) {
         </div>
 
         <div style={styles.statCard}>
-          <div style={styles.statLabel}>Avg Power Draw</div>
+          <div style={styles.statLabel}>{tx('Avg Power Draw')}</div>
           <div style={styles.statValue}>
             {energyData?.avg_power_w !== undefined ? (
               <>
@@ -341,7 +342,7 @@ export function EnergyDashboard({ apiUrl }: { apiUrl: string }) {
         </div>
 
         <div style={styles.statCard}>
-          <div style={styles.statLabel}>Thermal Status</div>
+          <div style={styles.statLabel}>{tx('Thermal Status')}</div>
           <div style={{ ...styles.thermalStatus, color: thermal.color }}>
             {thermal.label}
           </div>
@@ -349,14 +350,14 @@ export function EnergyDashboard({ apiUrl }: { apiUrl: string }) {
 
         {telemetry?.total_requests !== undefined && (
           <div style={styles.statCard}>
-            <div style={styles.statLabel}>Total Requests</div>
+            <div style={styles.statLabel}>{tx('Total Requests')}</div>
             <div style={styles.statValue}>{telemetry.total_requests.toLocaleString()}</div>
           </div>
         )}
 
         {telemetry?.total_tokens !== undefined && (
           <div style={styles.statCard}>
-            <div style={styles.statLabel}>Total Tokens</div>
+            <div style={styles.statLabel}>{tx('Total Tokens')}</div>
             <div style={styles.statValue}>{telemetry.total_tokens.toLocaleString()}</div>
           </div>
         )}
@@ -365,7 +366,7 @@ export function EnergyDashboard({ apiUrl }: { apiUrl: string }) {
       {/* Power chart */}
       {chartData.length > 0 && (
         <div style={styles.chartContainer}>
-          <div style={styles.chartTitle}>Power Draw Over Time (W)</div>
+          <div style={styles.chartTitle}>{tx('Power Draw Over Time (W)')}</div>
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={chartData} margin={{ top: 4, right: 20, left: 0, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={colors.border} />

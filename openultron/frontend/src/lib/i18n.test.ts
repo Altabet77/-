@@ -50,3 +50,17 @@ describe('i18n', () => {
     expect(document.documentElement.dir).toBe('ltr');
   });
 });
+
+describe('tx / txf (text-keyed translations)', () => {
+  it('returns Arabic when the UI language is Arabic and English otherwise', async () => {
+    const { tx, txf } = await import('./i18n');
+    vi.stubGlobal('localStorage', { getItem: () => 'ar' });
+    expect(tx('Cancel')).toBe('إلغاء');
+    expect(tx('No translation for this sentence')).toBe('No translation for this sentence');
+    expect(txf('Last run {when}', { when: '10:00' })).toBe('آخر تشغيل 10:00');
+    vi.stubGlobal('localStorage', { getItem: () => 'en' });
+    expect(tx('Cancel')).toBe('Cancel');
+    expect(txf('Last run {when}', { when: '10:00' })).toBe('Last run 10:00');
+    vi.unstubAllGlobals();
+  });
+});

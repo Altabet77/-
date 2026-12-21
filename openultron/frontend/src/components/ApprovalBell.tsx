@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCircle, ChevronDown, ChevronUp, Clock, XCircle } from 'lucide-react';
 import { approveAction, denyAction, fetchPendingApprovals } from '../lib/api';
 import type { PendingApproval } from '../lib/api';
+import { tx } from '../lib/i18n';
 
 const TIER_STYLES: Record<string, { label: string; color: string; bg: string }> = {
-  trivial: { label: 'Trivial', color: 'var(--color-text-secondary)', bg: 'color-mix(in srgb, var(--color-text-secondary) 10%, transparent)' },
-  low:     { label: 'Low',     color: '#3b82f6',                    bg: 'rgba(59,130,246,0.12)' },
-  medium:  { label: 'Medium',  color: 'var(--color-warning)',       bg: 'color-mix(in srgb, var(--color-warning) 12%, transparent)' },
-  high:    { label: 'High',    color: 'var(--color-error)',         bg: 'color-mix(in srgb, var(--color-error) 12%, transparent)' },
+  trivial: { label: tx('Trivial'), color: 'var(--color-text-secondary)', bg: 'color-mix(in srgb, var(--color-text-secondary) 10%, transparent)' },
+  low:     { label: tx('Low'),     color: '#3b82f6',                    bg: 'rgba(59,130,246,0.12)' },
+  medium:  { label: tx('Medium'),  color: 'var(--color-warning)',       bg: 'color-mix(in srgb, var(--color-warning) 12%, transparent)' },
+  high:    { label: tx('High'),    color: 'var(--color-error)',         bg: 'color-mix(in srgb, var(--color-error) 12%, transparent)' },
 };
 
 function timeAgo(iso: string): string {
@@ -80,7 +81,7 @@ export function ApprovalBell() {
       <button
         onClick={() => setOpen(o => !o)}
         className="relative p-2 rounded-lg transition-colors cursor-pointer"
-        title="Agent approvals"
+        title={tx('Agent approvals')}
         style={{
           color: count > 0 ? 'var(--color-text)' : 'var(--color-text-secondary)',
           background: open
@@ -120,7 +121,7 @@ export function ApprovalBell() {
             <div className="flex items-center gap-2">
               <Bell size={13} style={{ color: 'var(--color-accent)' }} />
               <span className="text-sm font-semibold" style={{ color: 'var(--color-text)' }}>
-                Agent Approvals
+                {tx('Agent Approvals')}
               </span>
             </div>
             {count > 0 && (
@@ -142,7 +143,7 @@ export function ApprovalBell() {
               <div className="flex flex-col items-center justify-center py-12 gap-2">
                 <CheckCircle size={26} style={{ color: 'var(--color-text-secondary)', opacity: 0.35 }} />
                 <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                  No pending approvals
+                  {tx('No pending approvals')}
                 </span>
               </div>
             ) : (
@@ -203,7 +204,7 @@ export function ApprovalBell() {
                         }
                       >
                         {isExpanded ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-                        {isExpanded ? 'Hide details' : 'View details'}
+                        {isExpanded ? tx('Hide details') : tx('View details')}
                       </button>
                     )}
 
@@ -236,7 +237,7 @@ export function ApprovalBell() {
                         }}
                       >
                         <CheckCircle size={12} />
-                        Approve
+                        {tx('Approve')}
                       </button>
                       <button
                         onClick={() => handleDeny(action.id)}
@@ -249,7 +250,7 @@ export function ApprovalBell() {
                         }}
                       >
                         <XCircle size={12} />
-                        Deny
+                        {tx('Deny')}
                       </button>
                     </div>
                   </div>

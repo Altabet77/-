@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Mic, Square } from 'lucide-react';
 import { authHeaders } from '../lib/api';
+import { tx, txf } from '../lib/i18n';
 
 /** First-run tour of the Ultron window; step VOICE records the owner's voiceprint. */
 export const VOICE = 4;
@@ -45,26 +46,26 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
         <small className="jv-tour-count">Step {step + 1} of {steps.length} · {steps[step]}</small>
         {step === 0 && (
           <>
-            <h2>I'm Ultron</h2>
-            <p>Your assistant on this PC. I answer questions, run your PC, read your mail, set reminders and check on your system, all by voice.</p>
-            <p>This quick setup shows you around and learns your voice, so I only take orders from you. It takes about a minute.</p>
+            <h2>{tx('I\'m Ultron')}</h2>
+            <p>{tx('Your assistant on this PC. I answer questions, run your PC, read your mail, set reminders and check on your system, all by voice.')}</p>
+            <p>{tx('This quick setup shows you around and learns your voice, so I only take orders from you. It takes about a minute.')}</p>
           </>
         )}
         {step === 1 && (
           <>
-            <h2>Talking to me</h2>
+            <h2>{tx('Talking to me')}</h2>
             <ul>
-              <li>Start with <b>“Ultron”</b>, then ask. For a minute after I answer, just keep talking.</li>
-              <li>Press <kbd>Space</kbd>, click the orb, or toggle <b>Hands-free</b> to listen without pressing a button.</li>
-              <li>Talk over me, or say <b>“stop”</b>, to cut me off.</li>
-              <li>Prefer typing? Use the box at the bottom.</li>
-              <li>Anything that sends, deletes, pays or posts waits for your <b>“yes”</b>.</li>
+              <li>{tx('Start with')} <b>{tx('“Ultron”')}</b>{tx(', then ask. For a minute after I answer, just keep talking.')}</li>
+              <li>{tx('Press')} <kbd>{tx('Space')}</kbd>{tx(', click the orb, or toggle')} <b>{tx('Hands-free')}</b> {tx('to listen without pressing a button.')}</li>
+              <li>{tx('Talk over me, or say')} <b>{tx('“stop”')}</b>{tx(', to cut me off.')}</li>
+              <li>{tx('Prefer typing? Use the box at the bottom.')}</li>
+              <li>{tx('Anything that sends, deletes, pays or posts waits for your')} <b>{tx('“yes”')}</b>.</li>
             </ul>
           </>
         )}
         {step === 2 && (
           <>
-            <h2>What I can do</h2>
+            <h2>{tx('What I can do')}</h2>
             <dl className="jv-skills">
               {SKILLS.map(([name, what, ex]) => (
                 <div key={name}>
@@ -77,34 +78,34 @@ export function UltronTour({ start, onClose }: { start: number; onClose: () => v
         )}
         {step === 3 && (
           <>
-            <h2>Your screen</h2>
+            <h2>{tx('Your screen')}</h2>
             <ul>
-              <li><b>Left:</b> the transcript of what we said.</li>
-              <li><b>Right:</b> System (CPU, memory, graphics, brain speed), Now (what I'm doing) and Self test.</li>
-              <li>Click a card's title to fold it away.</li>
-              <li><b>Top right:</b> everything I did, and Settings. Settings can reset your voice and replay this tour.</li>
+              <li><b>{tx('Left:')}</b> {tx('the transcript of what we said.')}</li>
+              <li><b>{tx('Right:')}</b> {tx('System (CPU, memory, graphics, brain speed), Now (what I\'m doing) and Self test.')}</li>
+              <li>{tx('Click a card\'s title to fold it away.')}</li>
+              <li><b>{tx('Top right:')}</b> {tx('everything I did, and Settings. Settings can reset your voice and replay this tour.')}</li>
             </ul>
           </>
         )}
         {step === VOICE && <VoiceSetup voice={voice} setVoice={setVoice} />}
         {last && (
           <>
-            <h2>You're set</h2>
-            <p>Try saying:</p>
+            <h2>{tx('You\'re set')}</h2>
+            <p>{tx('Try saying:')}</p>
             <ul>
-              <li>“Ultron, what's the weather?”</li>
-              <li>“Ultron, system check please.”</li>
-              <li>“Ultron, remind me in ten minutes to stretch.”</li>
+              <li>{tx('“Ultron, what\'s the weather?”')}</li>
+              <li>{tx('“Ultron, system check please.”')}</li>
+              <li>{tx('“Ultron, remind me in ten minutes to stretch.”')}</li>
             </ul>
-            <p>Press <kbd>Space</kbd> or turn on <b>Hands-free</b> below the orb to start listening.</p>
+            <p>{tx('Press')} <kbd>{tx('Space')}</kbd> {tx('or turn on')} <b>{tx('Hands-free')}</b> {tx('below the orb to start listening.')}</p>
           </>
         )}
         <footer className="jv-tour-foot">
-          {!last && <button className="jv-reset" onClick={step === VOICE ? onClose : close}>{step === VOICE ? 'Later' : 'Skip setup'}</button>}
+          {!last && <button className="jv-reset" onClick={step === VOICE ? onClose : close}>{step === VOICE ? tx('Later') : tx('Skip setup')}</button>}
           <span />
-          {step > 0 && <button className="jv-reset" onClick={() => setStep(step - 1)}>Back</button>}
+          {step > 0 && <button className="jv-reset" onClick={() => setStep(step - 1)}>{tx('Back')}</button>}
           <button className="jv-reset jv-go" onClick={() => (last ? close() : setStep(step + 1))} autoFocus>
-            {last ? 'Finish' : 'Next'}
+            {last ? tx('Finish') : tx('Next')}
           </button>
         </footer>
       </section>
@@ -141,7 +142,7 @@ function VoiceSetup({ voice, setVoice }: { voice: Voice; setVoice: (v: Voice) =>
         const s = (performance.now() - t0) / 1000;
         recRef.current = null;
         setRec(null);
-        if (s < 1.5) return setStatus('That was too short. Press record, read the whole sentence, then stop.');
+        if (s < 1.5) return setStatus(tx('That was too short. Press record, read the whole sentence, then stop.'));
         setClips((c) => c.map((x, j) => (j === i ? { blob: new Blob(parts, { type: r.mimeType }), secs: s } : x)));
       };
       r.start();
@@ -154,40 +155,40 @@ function VoiceSetup({ voice, setVoice }: { voice: Voice; setVoice: (v: Voice) =>
       setSecs(0);
       setRec(i);
     } catch (e) {
-      setStatus(`Microphone unavailable: ${(e as Error).message}`);
+      setStatus(txf('Microphone unavailable: {error}', { error: (e as Error).message }));
     }
   };
 
   const save = async () => {
     const form = new FormData();
     clips.forEach((c, i) => c && form.append(`clip${i}`, c.blob, `clip${i}.webm`));
-    setStatus('Learning your voice…');
+    setStatus(tx('Learning your voice…'));
     try {
       const r = await fetch('/v1/ultron/voice', { method: 'POST', headers: authHeaders(), body: form });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || `error ${r.status}`);
       setEnrolled(true);
       setClips([null, null, null]);
-      setStatus('Done. From now on I only take orders from your voice.');
+      setStatus(tx('Done. From now on I only take orders from your voice.'));
     } catch (e) {
-      setStatus(`Couldn't save it: ${(e as Error).message}`);
+      setStatus(txf("Couldn't save it: {error}", { error: (e as Error).message }));
     }
   };
 
   const forget = async () => {
     await fetch('/v1/ultron/voice', { method: 'DELETE', headers: authHeaders() }).catch(() => undefined);
     setEnrolled(false);
-    setStatus('Forgotten. I answer any voice until you record again.');
+    setStatus(tx('Forgotten. I answer any voice until you record again.'));
   };
 
   const next = clips.findIndex((c) => !c);
   return (
     <>
-      <h2>Your voice</h2>
+      <h2>{tx('Your voice')}</h2>
       <p>
         {enrolled
-          ? 'I already know your voice. Record again to replace it.'
-          : 'Read each sentence out loud in your normal voice. I use them to tell you apart from my own voice, videos and other people.'}
+          ? tx('I already know your voice. Record again to replace it.')
+          : tx('Read each sentence out loud in your normal voice. I use them to tell you apart from my own voice, videos and other people.')}
       </p>
       <ol className="jv-voice">
         {(lines.length ? lines : ['…', '…', '…']).map((line, i) => (
@@ -197,7 +198,7 @@ function VoiceSetup({ voice, setVoice }: { voice: Voice; setVoice: (v: Voice) =>
               className="jv-icon"
               onClick={() => void record(i)}
               disabled={!lines.length || (rec !== null && rec !== i)}
-              aria-label={rec === i ? 'Stop recording' : clips[i] ? 'Record again' : 'Record'}
+              aria-label={rec === i ? tx('Stop recording') : clips[i] ? tx('Record again') : tx('Record')}
             >
               {rec === i ? <Square size={16} /> : clips[i] ? <Check size={16} /> : <Mic size={16} />}
             </button>
@@ -207,9 +208,9 @@ function VoiceSetup({ voice, setVoice }: { voice: Voice; setVoice: (v: Voice) =>
       </ol>
       <div className="jv-voice-actions">
         <button className="jv-reset jv-go" onClick={() => void save()} disabled={next !== -1 || rec !== null}>
-          Save as my voice
+          {tx('Save as my voice')}
         </button>
-        {enrolled && <button className="jv-reset" onClick={() => void forget()}>Reset my voice</button>}
+        {enrolled && <button className="jv-reset" onClick={() => void forget()}>{tx('Reset my voice')}</button>}
       </div>
       <p className="jv-voice-status" role="status">{status}</p>
     </>

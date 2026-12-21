@@ -10,21 +10,22 @@ import {
   getCloudKeyStatus,
   saveCloudKey,
 } from '../lib/api';
+import { tx, txf } from '../lib/i18n';
 
 /** Popular models that users can download from the catalogue. */
 const CATALOGUE_MODELS = [
-  { id: 'qwen3.5:0.8b', size: '~1 GB', desc: 'Qwen 3.5 0.8B — fast, lightweight' },
-  { id: 'qwen3.5:2b', size: '~2.7 GB', desc: 'Qwen 3.5 2B' },
-  { id: 'qwen3.5:4b', size: '~3.4 GB', desc: 'Qwen 3.5 4B — recommended default' },
-  { id: 'qwen3.5:9b', size: '~6.6 GB', desc: 'Qwen 3.5 9B' },
-  { id: 'qwen3.5:27b', size: '~17 GB', desc: 'Qwen 3.5 27B' },
-  { id: 'qwen3.5:35b', size: '~24 GB', desc: 'Qwen 3.5 35B' },
-  { id: 'qwen3.5:122b', size: '~81 GB', desc: 'Qwen 3.5 122B — largest' },
-  { id: 'llama3.3:latest', size: '~4.9 GB', desc: 'Llama 3.3 8B' },
-  { id: 'mistral:latest', size: '~4.1 GB', desc: 'Mistral 7B' },
-  { id: 'gemma3:latest', size: '~3.3 GB', desc: 'Gemma 3 4B' },
-  { id: 'deepseek-r1:7b', size: '~4.7 GB', desc: 'DeepSeek R1 7B' },
-  { id: 'phi4:latest', size: '~9.1 GB', desc: 'Phi-4 14B' },
+  { id: 'qwen3.5:0.8b', size: '~1 GB', desc: tx('Qwen 3.5 0.8B — fast, lightweight') },
+  { id: 'qwen3.5:2b', size: '~2.7 GB', desc: tx('Qwen 3.5 2B') },
+  { id: 'qwen3.5:4b', size: '~3.4 GB', desc: tx('Qwen 3.5 4B — recommended default') },
+  { id: 'qwen3.5:9b', size: '~6.6 GB', desc: tx('Qwen 3.5 9B') },
+  { id: 'qwen3.5:27b', size: '~17 GB', desc: tx('Qwen 3.5 27B') },
+  { id: 'qwen3.5:35b', size: '~24 GB', desc: tx('Qwen 3.5 35B') },
+  { id: 'qwen3.5:122b', size: '~81 GB', desc: tx('Qwen 3.5 122B — largest') },
+  { id: 'llama3.3:latest', size: '~4.9 GB', desc: tx('Llama 3.3 8B') },
+  { id: 'mistral:latest', size: '~4.1 GB', desc: tx('Mistral 7B') },
+  { id: 'gemma3:latest', size: '~3.3 GB', desc: tx('Gemma 3 4B') },
+  { id: 'deepseek-r1:7b', size: '~4.7 GB', desc: tx('DeepSeek R1 7B') },
+  { id: 'phi4:latest', size: '~9.1 GB', desc: tx('Phi-4 14B') },
 ];
 
 /** Cloud provider definitions */
@@ -39,45 +40,45 @@ const CLOUD_PROVIDERS: CloudProvider[] = [
     name: 'OpenAI',
     envKey: 'OPENAI_API_KEY',
     models: [
-      { id: 'gpt-4o', desc: 'GPT-4o — fast, multimodal' },
-      { id: 'gpt-4o-mini', desc: 'GPT-4o Mini — cheap, fast' },
-      { id: 'o3-mini', desc: 'o3-mini — reasoning' },
+      { id: 'gpt-4o', desc: tx('GPT-4o — fast, multimodal') },
+      { id: 'gpt-4o-mini', desc: tx('GPT-4o Mini — cheap, fast') },
+      { id: 'o3-mini', desc: tx('o3-mini — reasoning') },
     ],
   },
   {
     name: 'Anthropic',
     envKey: 'ANTHROPIC_API_KEY',
     models: [
-      { id: 'claude-sonnet-4-6', desc: 'Claude Sonnet 4.6 — balanced' },
-      { id: 'claude-opus-4-6', desc: 'Claude Opus 4.6 — most capable' },
-      { id: 'claude-haiku-4-5', desc: 'Claude Haiku 4.5 — fastest' },
+      { id: 'claude-sonnet-4-6', desc: tx('Claude Sonnet 4.6 — balanced') },
+      { id: 'claude-opus-4-6', desc: tx('Claude Opus 4.6 — most capable') },
+      { id: 'claude-haiku-4-5', desc: tx('Claude Haiku 4.5 — fastest') },
     ],
   },
   {
     name: 'Google',
     envKey: 'GEMINI_API_KEY',
     models: [
-      { id: 'gemini-3.8-flash', desc: 'Gemini 3.8 Flash — fast' },
-      { id: 'gemini-3.1-pro-preview', desc: 'Gemini 3.1 Pro Preview — reasoning' },
-      { id: 'gemini-3.1-flash-lite', desc: 'Gemini 3.1 Flash Lite — lightweight' },
+      { id: 'gemini-3.8-flash', desc: tx('Gemini 3.8 Flash — fast') },
+      { id: 'gemini-3.1-pro-preview', desc: tx('Gemini 3.1 Pro Preview — reasoning') },
+      { id: 'gemini-3.1-flash-lite', desc: tx('Gemini 3.1 Flash Lite — lightweight') },
     ],
   },
   {
     name: 'OpenRouter',
     envKey: 'OPENROUTER_API_KEY',
     models: [
-      { id: 'openrouter/auto', desc: 'Auto — best model for the task' },
-      { id: 'openrouter/anthropic/claude-sonnet-4.5', desc: 'Claude Sonnet 4.5 via OpenRouter' },
-      { id: 'openrouter/deepseek/deepseek-r1-0528', desc: 'DeepSeek R1 via OpenRouter' },
+      { id: 'openrouter/auto', desc: tx('Auto — best model for the task') },
+      { id: 'openrouter/anthropic/claude-sonnet-4.5', desc: tx('Claude Sonnet 4.5 via OpenRouter') },
+      { id: 'openrouter/deepseek/deepseek-r1-0528', desc: tx('DeepSeek R1 via OpenRouter') },
     ],
   },
   {
-    name: 'Atlas Cloud',
+    name: tx('Atlas Cloud'),
     envKey: 'ATLASCLOUD_API_KEY',
     models: [
-      { id: 'atlascloud/openai/gpt-4.1-mini', desc: 'GPT-4.1 Mini via Atlas Cloud' },
-      { id: 'atlascloud/deepseek-ai/deepseek-v3.2', desc: 'DeepSeek V3.2 via Atlas Cloud' },
-      { id: 'atlascloud/Qwen/Qwen3-235B-A22B-Instruct-2507', desc: 'Qwen3 235B via Atlas Cloud' },
+      { id: 'atlascloud/openai/gpt-4.1-mini', desc: tx('GPT-4.1 Mini via Atlas Cloud') },
+      { id: 'atlascloud/deepseek-ai/deepseek-v3.2', desc: tx('DeepSeek V3.2 via Atlas Cloud') },
+      { id: 'atlascloud/Qwen/Qwen3-235B-A22B-Instruct-2507', desc: tx('Qwen3 235B via Atlas Cloud') },
     ],
   },
 ];
@@ -118,7 +119,7 @@ export function CommandPalette() {
       setCloudKeyStatus(await getCloudKeyStatus());
       setCloudKeyError(null);
     } catch (e: any) {
-      setCloudKeyError(e?.message || 'Failed to read cloud key status');
+      setCloudKeyError(e?.message || tx('Failed to read cloud key status'));
     }
   }, [desktopKeyStorage]);
 
@@ -192,7 +193,7 @@ export function CommandPalette() {
       await refreshModels();
       setSelectedModel(modelId);
     } catch (e: any) {
-      setPullError(e.message || 'Download failed');
+      setPullError(e.message || tx('Download failed'));
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'error', category: 'model',
         message: `Download failed for ${modelId}: ${e.message}`,
@@ -238,7 +239,7 @@ export function CommandPalette() {
       await refreshCloudKeyStatus();
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'info', category: 'model',
-        message: `${provider.name} API key ${keyValue ? 'saved' : 'removed'}. Refreshing model list...`,
+        message: keyValue ? txf('{provider} API key saved. Refreshing model list...', { provider: provider.name }) : txf('{provider} API key removed. Refreshing model list...', { provider: provider.name }),
       });
       await refreshModels();
     } catch (e: any) {
@@ -322,7 +323,7 @@ export function CommandPalette() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={tab === 'installed' ? 'Search installed models...' : 'Search models to download...'}
+              placeholder={tab === 'installed' ? tx('Search installed models...') : tx('Search models to download...')}
               className="flex-1 bg-transparent outline-none text-sm"
               style={{ color: 'var(--color-text)' }}
             />
@@ -359,8 +360,8 @@ export function CommandPalette() {
             filtered.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm" style={{ color: 'var(--color-text-tertiary)' }}>
                 {models.length === 0
-                  ? 'No models available — switch to "Download" to get started'
-                  : 'No matching models'}
+                  ? tx('No models available — switch to "Download" to get started')
+                  : tx('No matching models')}
               </div>
             ) : (
               (filtered as typeof models).map((model, idx) => {
@@ -391,7 +392,7 @@ export function CommandPalette() {
                       </div>
                       {isActive && (
                         <span className="text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>
-                          Active
+                          {tx('Active')}
                         </span>
                       )}
                     </button>
@@ -401,7 +402,7 @@ export function CommandPalette() {
                         disabled={isDeleting}
                         className="p-1 rounded transition-colors cursor-pointer"
                         style={{ color: 'var(--color-text-tertiary)', opacity: 0 }}
-                        title="Delete model"
+                        title={tx('Delete model')}
                         onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.color = 'var(--color-error)'; }}
                         onMouseLeave={(e) => { e.currentTarget.style.opacity = '0'; e.currentTarget.style.color = 'var(--color-text-tertiary)'; }}
                       >
@@ -434,21 +435,21 @@ export function CommandPalette() {
                         opacity: (isPulling || (pulling && !isPulling)) ? 0.5 : 1,
                       }}
                     >
-                      {isPulling ? <><Loader2 size={12} className="animate-spin" /> Downloading...</> :
-                       justInstalled ? <><Check size={12} /> Installed</> :
-                       <><Download size={12} /> Download</>}
+                      {isPulling ? <><Loader2 size={12} className="animate-spin" /> {tx('Downloading...')}</> :
+                       justInstalled ? <><Check size={12} /> {tx('Installed')}</> :
+                       <><Download size={12} /> {tx('Download')}</>}
                     </button>
                   </div>
                 );
               })}
               <div className="px-4 py-3 mt-1" style={{ borderTop: '1px solid var(--color-border)' }}>
-                <div className="text-[11px] mb-2" style={{ color: 'var(--color-text-tertiary)' }}>Or enter any Ollama model name:</div>
+                <div className="text-[11px] mb-2" style={{ color: 'var(--color-text-tertiary)' }}>{tx('Or enter any Ollama model name:')}</div>
                 <div className="flex gap-2">
                   <input
                     type="text" value={customModel}
                     onChange={(e) => setCustomModel(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCustomPull(); } }}
-                    placeholder="e.g. codellama:7b"
+                    placeholder={tx('e.g. codellama:7b')}
                     className="flex-1 text-sm px-3 py-1.5 rounded-lg outline-none"
                     style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
                   />
@@ -457,7 +458,7 @@ export function CommandPalette() {
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
                     style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)', opacity: (!customModel.trim() || pulling) ? 0.5 : 1 }}
                   >
-                    <Download size={12} /> Pull
+                    <Download size={12} /> {tx('Pull')}
                   </button>
                 </div>
               </div>
@@ -467,8 +468,8 @@ export function CommandPalette() {
             <div className="px-4 py-2">
               <div className="text-[11px] mb-3" style={{ color: 'var(--color-text-tertiary)' }}>
                 {desktopKeyStorage
-                  ? 'Add your API keys to use cloud models. Keys are stored in secure desktop storage.'
-                  : 'Configure cloud provider keys in the server environment to use cloud models.'}
+                  ? tx('Add your API keys to use cloud models. Keys are stored in secure desktop storage.')
+                  : tx('Configure cloud provider keys in the server environment to use cloud models.')}
               </div>
 
               {CLOUD_PROVIDERS.map((provider) => {
@@ -485,7 +486,7 @@ export function CommandPalette() {
                       <span className="text-xs font-medium" style={{ color: 'var(--color-text)' }}>{provider.name}</span>
                       {hasKey && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full" style={{ background: 'color-mix(in srgb, var(--color-success) 10%, transparent)', color: 'var(--color-success)' }}>
-                          Connected
+                          {tx('Connected')}
                         </span>
                       )}
                     </div>
@@ -499,7 +500,7 @@ export function CommandPalette() {
                           value={key}
                           onChange={(e) => setApiKeys((prev) => ({ ...prev, [provider.envKey]: e.target.value }))}
                           onBlur={() => handleKeyBlur(provider)}
-                          placeholder={hasSavedKey ? 'Saved in secure storage' : provider.envKey}
+                          placeholder={hasSavedKey ? tx('Saved in secure storage') : provider.envKey}
                           disabled={!desktopKeyStorage || isSaving}
                           className="flex-1 text-xs px-2 py-1.5 bg-transparent outline-none font-mono"
                           style={{ color: 'var(--color-text)' }}
@@ -518,7 +519,7 @@ export function CommandPalette() {
                           className="px-2 py-1 rounded-lg text-[10px] cursor-pointer"
                           style={{ color: 'var(--color-error)', border: '1px solid var(--color-error)', opacity: isSaving ? 0.5 : 1 }}
                         >
-                          {isSaving ? 'Saving' : 'Remove'}
+                          {isSaving ? tx('Saving') : tx('Remove')}
                         </button>
                       )}
                     </div>
@@ -548,7 +549,7 @@ export function CommandPalette() {
                               </div>
                               {isActive && (
                                 <span className="text-[9px] px-1.5 py-0.5 rounded-full shrink-0" style={{ background: 'var(--color-accent-subtle)', color: 'var(--color-accent)' }}>
-                                  Active
+                                  {tx('Active')}
                                 </span>
                               )}
                             </button>
@@ -570,14 +571,14 @@ export function CommandPalette() {
         >
           {tab === 'installed' ? (
             <>
-              <span><kbd className="font-mono">↑↓</kbd> Navigate</span>
-              <span><kbd className="font-mono">Enter</kbd> Select</span>
-              <span><kbd className="font-mono">Esc</kbd> Close</span>
+              <span><kbd className="font-mono">↑↓</kbd> {tx('Navigate')}</span>
+              <span><kbd className="font-mono">{tx('Enter')}</kbd> {tx('Select')}</span>
+              <span><kbd className="font-mono">{tx('Esc')}</kbd> {tx('Close')}</span>
             </>
           ) : tab === 'catalogue' ? (
-            <span>Models are downloaded from the Ollama registry</span>
+            <span>{tx('Models are downloaded from the Ollama registry')}</span>
           ) : (
-            <span>API keys are stored locally and never sent to Ultron servers</span>
+            <span>{tx('API keys are stored locally and never sent to Ultron servers')}</span>
           )}
         </div>
       </div>

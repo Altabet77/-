@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { tx } from '../../lib/i18n';
 
 type UpdateState = 'idle' | 'available' | 'downloading' | 'ready' | 'error';
 
@@ -80,7 +81,7 @@ export function UpdateChecker() {
 
       setState('ready');
     } catch (e: any) {
-      setErrorMsg(e?.message || 'Download failed');
+      setErrorMsg(e?.message || tx('Download failed'));
       setState('error');
       setTimeout(() => setState('idle'), 5000);
     }
@@ -91,7 +92,7 @@ export function UpdateChecker() {
       const { relaunch } = await import('@tauri-apps/plugin-process');
       await relaunch();
     } catch {
-      setErrorMsg('Please restart the application manually');
+      setErrorMsg(tx('Please restart the application manually'));
       setState('error');
       setTimeout(() => setState('idle'), 5000);
     }
@@ -109,11 +110,11 @@ export function UpdateChecker() {
     <div style={styles.banner}>
       {state === 'available' && (
         <div style={styles.row}>
-          <span>Update available: <strong>v{version}</strong></span>
+          <span>{tx('Update available:')} <strong>v{version}</strong></span>
           <div style={styles.actions}>
-            <button style={styles.primaryBtn} onClick={handleDownload}>Download</button>
-            <button style={styles.secondaryBtn} onClick={() => setDismissed(true)}>Later</button>
-            <button style={styles.muteBtn} onClick={handleDisable}>Disable auto-updates</button>
+            <button style={styles.primaryBtn} onClick={handleDownload}>{tx('Download')}</button>
+            <button style={styles.secondaryBtn} onClick={() => setDismissed(true)}>{tx('Later')}</button>
+            <button style={styles.muteBtn} onClick={handleDisable}>{tx('Disable auto-updates')}</button>
           </div>
         </div>
       )}
@@ -129,10 +130,10 @@ export function UpdateChecker() {
 
       {state === 'ready' && (
         <div style={styles.row}>
-          <span style={{ color: '#a6e3a1' }}>Update installed.</span>
+          <span style={{ color: '#a6e3a1' }}>{tx('Update installed.')}</span>
           <div style={styles.actions}>
-            <button style={styles.successBtn} onClick={handleRelaunch}>Relaunch now</button>
-            <button style={styles.secondaryBtn} onClick={() => setDismissed(true)}>Later</button>
+            <button style={styles.successBtn} onClick={handleRelaunch}>{tx('Relaunch now')}</button>
+            <button style={styles.secondaryBtn} onClick={() => setDismissed(true)}>{tx('Later')}</button>
           </div>
         </div>
       )}

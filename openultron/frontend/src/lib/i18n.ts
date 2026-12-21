@@ -6,11 +6,15 @@
  * render. `ultron.uiLang` in localStorage ('ar' | 'en') switches at runtime.
  */
 
+import { arByText } from './i18n.ar';
+
 export type UiLang = 'ar' | 'en';
 
 const KEY = 'ultron.uiLang';
 
 export function getUiLang(): UiLang {
+  // Outside a browser (server rendering, unit tests) keep the English source text.
+  if (typeof localStorage === 'undefined') return 'en';
   try {
     const saved = localStorage.getItem(KEY);
     if (saved === 'en' || saved === 'ar') return saved;
@@ -365,6 +369,23 @@ const en: Record<string, string> = {
   'hud.short': 'Short and snappy',
   'hud.detailed': 'Detailed',
 };
+
+/**
+ * Translate by English source text (gettext style). Used by the screens that
+ * were translated in bulk: `tx('Save')` looks the English text up in
+ * `i18n.ar.ts` and returns it unchanged when no Arabic text exists yet.
+ */
+export function tx(text: string): string {
+  if (getUiLang() !== 'ar') return text;
+  return arByText[text] ?? text;
+}
+
+/** Like tx() but with `{name}` placeholders: txf('Last run {when}', { when }). */
+export function txf(text: string, vars: Record<string, string | number>): string {
+  let out = tx(text);
+  for (const [k, v] of Object.entries(vars)) out = out.split(`{${k}}`).join(String(v));
+  return out;
+}
 
 export function t(key: string, vars?: Record<string, string | number>): string {
   const table = getUiLang() === 'ar' ? ar : en;
