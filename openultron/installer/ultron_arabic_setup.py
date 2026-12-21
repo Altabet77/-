@@ -595,6 +595,22 @@ def run_gui(install_dir: Path, *, skip_omniroute: bool, no_launch: bool) -> int:
     return 0
 
 
+def _say(text: str) -> None:
+    """print() that survives cp1252 consoles (Arabic text) and windowed builds."""
+    out = sys.stdout
+    if out is None:
+        return
+    try:
+        out.write(text + "\n")
+    except UnicodeEncodeError:
+        enc = getattr(out, "encoding", None) or "ascii"
+        out.write(text.encode(enc, "replace").decode(enc, "replace") + "\n")
+    try:
+        out.flush()
+    except OSError:
+        pass
+
+
 def run_console(
     install_dir: Path,
     *,
@@ -617,10 +633,10 @@ def run_console(
             except queue.Empty:
                 return result
             if kind == "log":
-                print(payload, flush=True)
+                _say(str(payload))
             elif kind == "step":
                 title, done, total = payload  # type: ignore[misc]
-                print(f"[{done}/{total}] {title}", flush=True)
+                _say(f"[{done}/{total}] {title}")
             elif kind == "done":
                 result = payload  # type: ignore[assignment]
 

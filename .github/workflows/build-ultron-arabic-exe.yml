@@ -75,6 +75,7 @@ jobs:
         timeout-minutes: 40
         env:
           UV_CACHE_DIR: ${{ runner.temp }}\uv-cache
+          PYTHONUTF8: "1"
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "ultron-test"
           python installer/ultron_arabic_setup.py --unattended --no-launch --skip-omniroute --portable-node --dir $dir
