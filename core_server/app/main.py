@@ -20,6 +20,8 @@ from app.api.routes_projects import router as projects_router
 from app.api.routes_conversations import router as conversations_router
 from app.api.routes_auth import router as auth_router
 from app.api.routes_custom_rules import router as custom_rules_router
+from app.api.routes_jarvis import router as jarvis_router
+from app.core.jarvis import JARVIS_VERSION, JARVIS_EDITION
 
 # تحميل جميع الأدوات عند بدء التشغيل
 import app.tools.default_tools          # الأدوات الأساسية: الوقت، الذاكرة، النظام
@@ -44,6 +46,8 @@ import app.tools.terminal_tool           # تشغيل أوامر Terminal / Powe
 import app.tools.link_inspector_tool     # فحص ودخول روابط إنستغرام ويوتيوب والويب
 import app.tools.self_evolution_tool     # التطوير الذاتي وتغيير ثيم وواجهة سمير ديناميكياً
 import app.tools.video_studio_tool       # استوديو إنتاج ومونتاج الفيديو بالذكاء الاصطناعي (FFmpeg + ElevenLabs)
+from app.tools.jarvis_tool import register_jarvis_tools
+register_jarvis_tools()
 
 logging.basicConfig(
     level=logging.INFO,
@@ -82,7 +86,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Samir AI Assistant Core Hub",
     description="النواة المركزية لمساعد سمير الذكي — الصوت، الذاكرة، الأدوات، الأجهزة",
-    version="1.1.0",
+    version=JARVIS_VERSION,
     lifespan=lifespan,
 )
 
@@ -109,6 +113,7 @@ app.include_router(tasks_router, prefix="/api/v1")
 app.include_router(projects_router, prefix="/api/v1")
 app.include_router(auth_router)
 app.include_router(ws_router)
+app.include_router(jarvis_router, prefix="/api/v1")
 
 # Web Console & Uploads
 from app.media.file_processor import UPLOADS_DIR
@@ -197,11 +202,15 @@ async def favicon():
 
 @app.get("/health")
 async def health():
+    from app.tools.base_tool import tool_registry
     return {
         "status": "ok",
         "assistant": "Samir (سمير)",
-        "version": "1.1.0",
-        "mode": "cloud_24_7"
+        "edition": JARVIS_EDITION,
+        "version": JARVIS_VERSION,
+        "mode": "cloud_24_7",
+        "tools_registered": len(tool_registry.get_all_tool_schemas()),
+        "ready": True,
     }
 
 
@@ -213,7 +222,7 @@ async def root():
     return {
         "assistant": "Samir (سمير)",
         "status": "online",
-        "version": "1.1.0",
+        "version": JARVIS_VERSION,
         "docs": "/docs",
     }
 
@@ -329,15 +338,3 @@ async def get_gallery():
                 "timestamp": int(f.stat().st_mtime),
             })
     return {"images": images[:60]}
-
-
-@app.get("/health")
-async def health():
-    from app.tools.base_tool import tool_registry
-    return {
-        "status": "healthy",
-        "assistant": "Samir",
-        "version": "1.2.0",
-        "tools_registered": len(tool_registry.get_all_tool_schemas()),
-        "ready": True,
-    }

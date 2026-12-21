@@ -71,7 +71,7 @@ class ToolRegistry:
             "open_application", "open_file_or_folder", "read_file", "write_or_edit_file",
             "manage_filesystem", "control_volume", "system_power_control",
             "take_screenshot", "mouse_control", "keyboard_control", "execute_command",
-            "web_search", "get_time",
+            "web_search", "get_time", "jarvis_status", "jarvis_diagnostics", "jarvis_greeting", "jarvis_briefing",
             "create_web_project", "list_web_projects", "update_web_project", "launch_game",
             "inspect_url", "browser_navigate", "browser_get_page_text", "send_notification",
             "read_clipboard", "write_clipboard",
