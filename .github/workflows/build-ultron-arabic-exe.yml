@@ -52,10 +52,20 @@ jobs:
           Get-Item installer/dist/Ultron-Arabic-Setup.exe | Format-List Name, Length
 
       - name: Smoke test the EXE (unpack bundled source)
+        timeout-minutes: 10
         run: |
           $out = Join-Path $env:RUNNER_TEMP "exe-extract"
-          $p = Start-Process -FilePath (Resolve-Path installer/dist/Ultron-Arabic-Setup.exe) `
-                 -ArgumentList @('--extract-only', '--dir', "`"$out`"") -Wait -PassThru -NoNewWindow
+          $exe = (Resolve-Path installer/dist/Ultron-Arabic-Setup.exe).Path
+          $p = Start-Process -FilePath $exe -ArgumentList @('--extract-only', '--dir', "`"$out`"") -PassThru
+          if (-not $p.WaitForExit(300000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Process | Where-Object { $_.ProcessName -like 'Ultron-Arabic-Setup*' } | Stop-Process -Force -ErrorAction SilentlyContinue
+            $timedOut = $true
+          }
+          foreach ($log in @((Join-Path $out 'setup.log'), (Join-Path $env:TEMP 'UltronArabicSetup-crash.log'))) {
+            if (Test-Path $log) { Write-Host "----- $log -----"; Get-Content $log }
+          }
+          if ($timedOut) { throw 'installer timed out' }
           if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
           if (-not (Test-Path (Join-Path $out 'openultron/src/ultron/ultron_desktop.py'))) { throw 'source not extracted' }
           if (-not (Test-Path (Join-Path $out 'openultron/Start Ultron (Arabic).cmd'))) { throw 'start script missing' }
@@ -68,6 +78,7 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "ultron-test"
           python installer/ultron_arabic_setup.py --unattended --no-launch --skip-omniroute --portable-node --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw "installer failed with $LASTEXITCODE" }
           $py = Join-Path $dir "openultron/.venv/Scripts/python.exe"
           & $py -c "import ultron.ultron_desktop, ultron.cli.gui_cmd, ultron.server.ultron_brain, ultron.i18n; print('Ultron imports OK on Windows')"
           if ($LASTEXITCODE -ne 0) { throw 'import check failed' }

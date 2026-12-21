@@ -76,11 +76,24 @@ def config_dir() -> Path:
 class Reporter:
     """Collects log lines + progress; the GUI (or the console) drains the queue."""
 
-    def __init__(self) -> None:
+    def __init__(self, logfile: Path | None = None) -> None:
         self.q: queue.Queue[tuple[str, object]] = queue.Queue()
+        self.logfile = logfile
+        if logfile is not None:
+            try:
+                logfile.parent.mkdir(parents=True, exist_ok=True)
+                logfile.write_text("", encoding="utf-8")
+            except OSError:
+                self.logfile = None
 
     def log(self, msg: str) -> None:
         self.q.put(("log", msg))
+        if self.logfile is not None:
+            try:
+                with open(self.logfile, "a", encoding="utf-8") as f:
+                    f.write(msg + "\n")
+            except OSError:
+                pass
 
     def step(self, title: str, done: int, total: int) -> None:
         self.q.put(("step", (title, done, total)))
@@ -480,7 +493,7 @@ def run_gui(install_dir: Path, *, skip_omniroute: bool, no_launch: bool) -> int:
     import tkinter as tk
     from tkinter import scrolledtext, ttk
 
-    rep = Reporter()
+    rep = Reporter(install_dir / "setup.log")
     inst = Installer(install_dir, rep, skip_omniroute=skip_omniroute)
 
     win = tk.Tk()
@@ -591,7 +604,7 @@ def run_console(
     portable_node: bool,
     extract_only: bool,
 ) -> int:
-    rep = Reporter()
+    rep = Reporter(install_dir / "setup.log")
     inst = Installer(
         install_dir, rep, skip_omniroute=skip_omniroute, portable_node=portable_node
     )
@@ -623,9 +636,9 @@ def run_console(
         drain()
         return 0
     except Exception as e:  # noqa: BLE001
+        rep.log("FAILED: " + str(e))
+        rep.log(traceback.format_exc())
         drain()
-        print("FAILED:", e, file=sys.stderr)
-        traceback.print_exc()
         return 1
 
 
@@ -671,5 +684,20 @@ def main(argv: list[str] | None = None) -> int:
     )
 
 
+def _crash_log(text: str) -> None:
+    try:
+        path = Path(os.environ.get("TEMP", ".")) / "UltronArabicSetup-crash.log"
+        path.write_text(text, encoding="utf-8")
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    except SystemExit as e:  # argparse --help / bad args
+        code = int(e.code or 0) if not isinstance(e.code, str) else 2
+    except BaseException:  # noqa: BLE001 - last resort: log, never block on a dialog
+        _crash_log(traceback.format_exc())
+        code = 1
+    os._exit(code)
