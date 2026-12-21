@@ -5,6 +5,7 @@ import base64
 import logging
 from pathlib import Path
 from typing import Optional, Dict, Any, List, Union
+from app.core.paths import data_path
 try:
     from PIL import Image
 except ImportError:
@@ -14,7 +15,7 @@ logger = logging.getLogger("samir.media.processor")
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-UPLOADS_DIR = BASE_DIR / "data" / "uploads"
+UPLOADS_DIR = data_path("uploads")
 MODIFIED_DIR = UPLOADS_DIR / "modified"
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 MODIFIED_DIR.mkdir(parents=True, exist_ok=True)

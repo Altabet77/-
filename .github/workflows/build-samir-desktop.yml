@@ -1,0 +1,43 @@
+name: Build Samir Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "electron_app/**"
+      - "core_server/**"
+      - "samir.ico"
+      - ".github/workflows/build-samir-desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: electron_app/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: electron_app
+        run: npm ci
+
+      - name: Build Windows installer and portable app
+        working-directory: electron_app
+        run: npm run build:win
+
+      - name: Upload desktop packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: samir-windows-desktop
+          path: electron_app/dist/*.exe
+          if-no-files-found: error
+          retention-days: 14

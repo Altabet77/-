@@ -6,6 +6,9 @@
   "scripts": {
     "start": "electron .",
     "build": "electron-builder --win --x64",
+    "build:win": "electron-builder --win --x64",
+    "build:linux": "electron-builder --linux AppImage --x64",
+    "build:mac": "electron-builder --mac dmg --x64",
     "dev": "electron . --dev"
   },
   "keywords": [
@@ -17,19 +20,55 @@
   "author": "Samir AI",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^44.5.1",
-    "electron-builder": "^24.13.3"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "com.samir.desktop",
-    "productName": "سمير",
+    "appId": "com.samir.assistant.desktop",
+    "productName": "Samir AI",
     "win": {
       "icon": "../samir.ico",
-      "target": "portable"
+      "target": [
+        "nsis",
+        "portable"
+      ]
     },
     "files": [
       "**/*",
-      "!node_modules/**"
-    ]
+      "!node_modules/**",
+      "!dist/**",
+      "!README.md"
+    ],
+    "artifactName": "Samir-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "extraResources": [
+      {
+        "from": "../core_server",
+        "to": "core_server",
+        "filter": [
+          "**/*",
+          "!.venv/**",
+          "!data/**",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!.env",
+          "!server.log"
+        ]
+      },
+      {
+        "from": "../samir.ico",
+        "to": "samir.ico"
+      }
+    ],
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Samir AI"
+    }
   }
 }

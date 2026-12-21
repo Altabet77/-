@@ -14,12 +14,14 @@ from datetime import datetime
 from email.mime.text import MIMEText
 from pathlib import Path
 
+from app.core.paths import data_path
+
 from app.tools.base_tool import tool_registry
 
 logger = logging.getLogger('samir.tools.gmail')
 
-GMAIL_CREDS_PATH = Path('./data/gmail_credentials.json')
-GMAIL_TOKEN_PATH = Path('./data/gmail_token.json')
+GMAIL_CREDS_PATH = data_path("gmail_credentials.json")
+GMAIL_TOKEN_PATH = data_path("gmail_token.json")
 GMAIL_SCOPES = [
     'https://www.googleapis.com/auth/gmail.readonly',
     'https://www.googleapis.com/auth/gmail.send',

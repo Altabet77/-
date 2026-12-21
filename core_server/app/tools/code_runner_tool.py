@@ -6,11 +6,13 @@ import logging
 from pathlib import Path
 from typing import Dict, Any, Optional
 
+from app.core.paths import data_path
+
 from app.tools.base_tool import tool_registry
 
 logger = logging.getLogger("samir.tools.code_runner")
 
-PROJECT_SANDBOX_DIR = Path("./data/sandbox")
+PROJECT_SANDBOX_DIR = data_path("sandbox")
 PROJECT_SANDBOX_DIR.mkdir(parents=True, exist_ok=True)
 
 

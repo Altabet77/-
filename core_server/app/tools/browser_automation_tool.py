@@ -5,6 +5,8 @@ import asyncio
 from typing import Dict, Any, Optional
 from pathlib import Path
 
+from app.core.paths import data_path
+
 from app.tools.base_tool import tool_registry
 
 logger = logging.getLogger("samir.tools.browser_automation")
@@ -239,7 +241,7 @@ async def tool_browser_screenshot() -> Dict[str, Any]:
     async with _lock:
         try:
             page = await _ensure_browser()
-            screenshots_dir = Path("./data/screenshots")
+            screenshots_dir = data_path("screenshots")
             screenshots_dir.mkdir(parents=True, exist_ok=True)
             shot_path = screenshots_dir / "browser_latest.png"
 

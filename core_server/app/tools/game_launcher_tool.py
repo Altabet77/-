@@ -15,13 +15,15 @@ import webbrowser
 from pathlib import Path
 from typing import Dict, Any, Optional
 
+from app.core.paths import data_path
+
 from app.tools.base_tool import tool_registry
 
 logger = logging.getLogger("samir.tools.game_launcher")
 
 # مسارات الألعاب ومفسر بايثون
 CORE_DIR = Path(__file__).resolve().parent.parent.parent
-GAMES_DIR = Path("d:/سمير/data/games").resolve()
+GAMES_DIR = data_path("games")
 GAMES_DIR.mkdir(parents=True, exist_ok=True)
 
 VENV_PYTHON = CORE_DIR / ".venv" / "Scripts" / "python.exe"

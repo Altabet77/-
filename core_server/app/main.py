@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from app.core.config import settings
+from app.core.paths import data_path
 from app.core.database import init_database
 from app.api.routes_chat import router as chat_router
 from app.api.routes_memory import router as memory_router
@@ -119,6 +120,9 @@ app.include_router(jarvis_router, prefix="/api/v1")
 from app.media.file_processor import UPLOADS_DIR
 
 if WEB_CONSOLE_DIR.exists():
+    GENERATED_DIR = data_path("generated")
+    GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+    app.mount("/static/generated", StaticFiles(directory=str(GENERATED_DIR)), name="generated")
     app.mount("/static", StaticFiles(directory=str(WEB_CONSOLE_DIR)), name="static")
 
 if UPLOADS_DIR.exists():
@@ -129,7 +133,7 @@ PROJECTS_DIR = Path("./projects")
 PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/projects", StaticFiles(directory=str(PROJECTS_DIR), html=True), name="projects")
 
-SANDBOX_DIR = Path("./data/sandbox")
+SANDBOX_DIR = data_path("sandbox")
 SANDBOX_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/media/sandbox", StaticFiles(directory=str(SANDBOX_DIR), html=True), name="sandbox")
 
@@ -326,7 +330,7 @@ async def get_knowledge(limit: int = 50):
 
 @app.get("/api/v1/gallery")
 async def get_gallery():
-    gen_dir = WEB_CONSOLE_DIR / "generated"
+    gen_dir = data_path("generated")
     images = []
     if gen_dir.exists():
         all_files = list(gen_dir.glob("*.png")) + list(gen_dir.glob("*.jpg")) + list(gen_dir.glob("*.jpeg")) + list(gen_dir.glob("*.webp"))

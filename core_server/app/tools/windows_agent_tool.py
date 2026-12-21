@@ -10,11 +10,13 @@ import shutil
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 
+from app.core.paths import data_path
+
 from app.tools.base_tool import tool_registry
 
 logger = logging.getLogger("samir.tools.windows_agent")
 
-SCREENSHOTS_DIR = Path("./data/screenshots")
+SCREENSHOTS_DIR = data_path("screenshots")
 SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 

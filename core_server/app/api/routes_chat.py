@@ -8,6 +8,7 @@ from app.voice.stt_service import stt_service
 from app.voice.tts_service import tts_service
 from app.memory.memory_manager import memory_manager
 from app.tools.base_tool import tool_registry
+from app.core.paths import env_file_path
 
 from app.media.file_processor import file_processor
 
@@ -115,7 +116,7 @@ class UpdateKeysRequest(BaseModel):
 def _update_env_file(key: str, value: str):
     """تحديث أو إضافة متغير في ملف .env بأمان"""
     from pathlib import Path
-    env_path = Path(__file__).resolve().parent.parent.parent / ".env"
+    env_path = env_file_path()
     lines = []
     found = False
     if env_path.exists():
@@ -544,7 +545,7 @@ async def update_voice_api_key(req: UpdateApiKeyRequest):
     try:
         from pathlib import Path
         import os
-        env_path = Path(__file__).resolve().parent.parent.parent / ".env"
+        env_path = env_file_path()
         if env_path.exists():
             content = env_path.read_text(encoding="utf-8")
             if f"{env_var_name}=" in content:
