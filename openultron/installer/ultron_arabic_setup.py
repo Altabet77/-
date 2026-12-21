@@ -251,10 +251,41 @@ class Installer:
             fn()
         self.rep.step("اكتمل التثبيت", len(steps), len(steps))
 
+    def stop_running(self) -> None:
+        """Stop a running Ultron (orb, server, HUD) from this install so the update takes effect."""
+        if not IS_WIN or not self.root.exists():
+            return
+        self.rep.log("إيقاف ألترون إن كان يعمل…")
+        needle = str(self.root).replace("'", "''")
+        script = (
+            "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*"
+            + needle
+            + "*' -and $_.ProcessId -ne "
+            + str(os.getpid())
+            + " } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+        )
+        try:
+            run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    script,
+                ],
+                self.rep,
+                env=self.env,
+                check=False,
+            )
+        except OSError as e:
+            self.rep.log(f"تعذّر إيقاف العمليات: {e}")
+
     def extract_source(self) -> None:
         src_zip = resource("ultron-src.zip")
         if not src_zip.exists():
             raise RuntimeError(f"ملف المصدر غير موجود: {src_zip}")
+        self.stop_running()
         self.dir.mkdir(parents=True, exist_ok=True)
         self.root.mkdir(parents=True, exist_ok=True)
         # Refresh the source files but keep .venv / node_modules from a previous install.

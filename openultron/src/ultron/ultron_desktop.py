@@ -159,10 +159,9 @@ def _is_ultron(port: int) -> bool:
 
 def _is_hud(port: int) -> bool:
     try:
-        return (
-            "<title>Ultron</title>"
-            in httpx.get(f"http://localhost:{port}/", timeout=2).text
-        )
+        # The page title starts with "Ultron" (the Arabic build keeps it ASCII so the
+        # Edge app window can be found by name, see _hud_window).
+        return "<title>Ultron" in httpx.get(f"http://localhost:{port}/", timeout=2).text
     except httpx.HTTPError:
         return False
 
