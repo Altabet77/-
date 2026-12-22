@@ -318,40 +318,29 @@ def _execute_action(step: Dict[str, Any], real_w: int, real_h: int) -> str:
     if action == "move":
         cx, cy = _clamp(x, y)
         pilot_cursor.glide_mouse(cx, cy, label="سمير • تحريك")
-        return f"تحريك الماوس إلى ({cx}, {cy})"
+        return f"تحريك مؤشر سمير إلى ({cx}, {cy})"
     if action == "click":
         cx, cy = _clamp(x, y)
-        pilot_cursor.glide_mouse(cx, cy, label="سمير • نقر")
-        pilot_cursor.pulse(label="نقر", color="#ff4b41")
-        pyautogui.click(cx, cy)
+        pilot_cursor.virtual_click(cx, cy, button="left", label="سمير • نقر")
         return f"نقر ({cx}, {cy})"
     if action == "double_click":
         cx, cy = _clamp(x, y)
-        pilot_cursor.glide_mouse(cx, cy, label="سمير • نقر مزدوج")
-        pilot_cursor.pulse(label="نقر مزدوج", color="#ff4b41")
-        pyautogui.doubleClick(cx, cy)
+        pilot_cursor.virtual_click(cx, cy, button="left", double=True, label="سمير • نقر مزدوج")
         return f"نقر مزدوج ({cx}, {cy})"
     if action == "right_click":
         cx, cy = _clamp(x, y)
-        pilot_cursor.glide_mouse(cx, cy, label="سمير • قائمة")
-        pilot_cursor.pulse(label="نقر يمين", color="#f5b041")
-        pyautogui.rightClick(cx, cy)
+        pilot_cursor.virtual_click(cx, cy, button="right", label="سمير • قائمة")
         return f"نقر يمين ({cx}, {cy})"
     if action == "drag":
         sx, sy = _clamp(x, y)
         ex, ey = _clamp(to_x, to_y)
-        pilot_cursor.glide_mouse(sx, sy, label="سمير • سحب", color="#f5b041")
-        pyautogui.mouseDown(sx, sy)
-        pilot_cursor.glide_mouse(ex, ey, label="سمير • إفلات", color="#2ecc71")
-        pyautogui.mouseUp(ex, ey)
+        pilot_cursor.virtual_drag(sx, sy, ex, ey)
         return f"سحب من ({sx}, {sy}) إلى ({ex}, {ey})"
     if action == "type":
         if x is not None and y is not None and (int(x) > 0 or int(y) > 0):
             cx, cy = _clamp(x, y)
-            pilot_cursor.glide_mouse(cx, cy, label="سمير • كتابة")
-            pilot_cursor.pulse(label="كتابة", color="#00d4ff")
-            pyautogui.click(cx, cy)
-            time.sleep(0.1)
+            pilot_cursor.virtual_click(cx, cy, button="left", label="سمير • كتابة")
+            time.sleep(0.08)
         else:
             pilot_cursor.show(label="سمير • كتابة", color="#00d4ff")
         _type_unicode(text)

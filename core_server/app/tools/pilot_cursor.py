@@ -287,12 +287,17 @@ def ensure_started() -> None:
 
 
 def show(label: str = "سمير • وضع الطيار", color: str = "#ff3b2e") -> None:
+    """Show Samir's OWN virtual cursor without reading or touching the user's mouse."""
     ensure_started()
-    px, py = _cursor_pos()
+    w, h = _screen_size()
     with _LOCK:
+        if not _STATE["visible"]:
+            # Start near center-right if first show (independent of user's pointer)
+            if _STATE["x"] <= 10 or _STATE["x"] >= w - 10:
+                _STATE["x"] = _STATE["target_x"] = float(w * 0.55)
+            if _STATE["y"] <= 10 or _STATE["y"] >= h - 10:
+                _STATE["y"] = _STATE["target_y"] = float(h * 0.45)
         _STATE["visible"] = True
-        _STATE["x"], _STATE["y"] = float(px), float(py)
-        _STATE["target_x"], _STATE["target_y"] = float(px), float(py)
         _STATE["label"] = label
         _STATE["color"] = color
 
@@ -337,28 +342,24 @@ def glide_mouse(
     label: str = "سمير • يتحرك",
     color: str = "#ff3b2e",
 ) -> None:
-    """Visibly and responsively glide both Samir's glowing cursor and the Windows pointer."""
+    """Visibly glide ONLY Samir's own glowing cursor — never moves the user's real mouse."""
     ensure_started()
-    u32 = ctypes.windll.user32
-    cur_x, cur_y = _cursor_pos()
-    dist = math.hypot(x - cur_x, y - cur_y)
-    steps = max(10, min(28, int(dist / 35)))
-    duration = max(0.18, min(0.55, dist / 2000.0))
-    dt = duration / steps
-
     with _LOCK:
+        cur_x, cur_y = float(_STATE["x"]), float(_STATE["y"])
         _STATE["visible"] = True
-        _STATE["x"], _STATE["y"] = float(cur_x), float(cur_y)
-        _STATE["target_x"], _STATE["target_y"] = float(cur_x), float(cur_y)
         _STATE["color"] = color
         _STATE["label"] = label
+
+    dist = math.hypot(x - cur_x, y - cur_y)
+    steps = max(12, min(32, int(dist / 30)))
+    duration = max(0.22, min(0.65, dist / 1600.0))
+    dt = duration / steps
 
     for i in range(1, steps + 1):
         t = i / steps
         e = 1.0 - (1.0 - t) ** 3
         nx = cur_x + (x - cur_x) * e
         ny = cur_y + (y - cur_y) * e
-        u32.SetCursorPos(int(nx), int(ny))
         with _LOCK:
             _STATE["visible"] = True
             _STATE["x"], _STATE["y"] = nx, ny
@@ -366,16 +367,63 @@ def glide_mouse(
         time.sleep(dt)
 
 
+def _send_mouse_event(flags: int) -> None:
+    ctypes.windll.user32.mouse_event(flags, 0, 0, 0, 0)
+
+
+def virtual_click(x: int, y: int, button: str = "left", double: bool = False, label: str = "سمير • نقر") -> None:
+    """Glide Samir's own cursor to (x, y), click in ~5ms, and restore the user's real mouse instantly."""
+    u32 = ctypes.windll.user32
+    color = "#f5b041" if button == "right" else "#ff3b2e"
+    glide_mouse(x, y, label=label, color=color)
+    pulse(label=label, color="#00d4ff" if button != "right" else "#f5b041")
+
+    # Save user's real mouse position, click at target, and immediately restore user's cursor.
+    orig_x, orig_y = _cursor_pos()
+    try:
+        u32.SetCursorPos(int(x), int(y))
+        if button == "right":
+            _send_mouse_event(0x0008)  # RIGHTDOWN
+            _send_mouse_event(0x0010)  # RIGHTUP
+        else:
+            _send_mouse_event(0x0002)  # LEFTDOWN
+            _send_mouse_event(0x0004)  # LEFTUP
+            if double:
+                time.sleep(0.05)
+                _send_mouse_event(0x0002)
+                _send_mouse_event(0x0004)
+    finally:
+        u32.SetCursorPos(int(orig_x), int(orig_y))
+
+
+def virtual_drag(sx: int, sy: int, ex: int, ey: int) -> None:
+    """Show Samir's own cursor dragging, perform drag, and restore the user's real mouse."""
+    u32 = ctypes.windll.user32
+    orig_x, orig_y = _cursor_pos()
+    glide_mouse(sx, sy, label="سمير • سحب", color="#f5b041")
+    pulse(label="سحب", color="#f5b041")
+    try:
+        u32.SetCursorPos(int(sx), int(sy))
+        _send_mouse_event(0x0002)  # LEFTDOWN
+        time.sleep(0.06)
+        glide_mouse(ex, ey, label="سمير • إفلات", color="#2ecc71")
+        u32.SetCursorPos(int(ex), int(ey))
+        _send_mouse_event(0x0004)  # LEFTUP
+    finally:
+        u32.SetCursorPos(int(orig_x), int(orig_y))
+    pulse(label="تم الإفلات", color="#2ecc71")
+
+
 def demo_glide() -> None:
-    """Visible ~1.8s demo so the user immediately sees Samir's glowing cursor move."""
+    """Visible demo of Samir's own cursor — the user's real mouse never moves at all."""
     w, h = _screen_size()
     cx, cy = w // 2, h // 2
-    show("سمير • اختبار الماوس", "#ff3b2e")
-    glide_mouse(cx - 220, cy - 110, label="سمير • يتحرك", color="#ff3b2e")
-    pulse("نقر تجريبي", "#00d4ff")
+    show("سمير • ماوسي الخاص", "#ff3b2e")
+    glide_mouse(cx - 240, cy - 110, label="سمير • يتحرك", color="#ff3b2e")
+    pulse("نقر افتراضي", "#00d4ff")
+    time.sleep(0.3)
+    glide_mouse(cx + 240, cy - 60, label="سمير • مستقل", color="#00d4ff")
     time.sleep(0.25)
-    glide_mouse(cx + 220, cy - 60, label="سمير • تحكم", color="#00d4ff")
-    time.sleep(0.2)
     glide_mouse(cx, cy + 120, label="جاهز ✓", color="#2ecc71")
     pulse("جاهز ✓", "#2ecc71")
-    time.sleep(0.45)
+    time.sleep(0.5)
