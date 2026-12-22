@@ -22,6 +22,7 @@ from app.api.routes_auth import router as auth_router
 from app.api.routes_custom_rules import router as custom_rules_router
 from app.api.routes_pilot import router as pilot_router
 from app.api.routes_vision_control import router as vision_control_router
+from app.api.routes_images import router as images_router
 
 # تحميل جميع الأدوات عند بدء التشغيل
 import app.tools.default_tools          # الأدوات الأساسية: الوقت، الذاكرة، النظام
@@ -113,6 +114,7 @@ app.include_router(tasks_router, prefix="/api/v1")
 app.include_router(projects_router, prefix="/api/v1")
 app.include_router(pilot_router, prefix="/api/v1")
 app.include_router(vision_control_router, prefix="/api/v1")
+app.include_router(images_router, prefix="/api/v1")
 app.include_router(auth_router)
 app.include_router(ws_router)
 

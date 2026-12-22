@@ -38,11 +38,14 @@ def capture_screen_jpeg(with_grid: bool = True, max_w: int = 1600, quality: int 
     real_h = int(u32.GetSystemMetrics(1)) or 768
     img = None
 
+    origin_x, origin_y = 0, 0
     try:
         import mss
 
         with mss.mss() as sct:
             mon = sct.monitors[0]  # all monitors combined
+            origin_x = int(mon.get("left", 0))
+            origin_y = int(mon.get("top", 0))
             real_w = int(mon["width"]) or real_w
             real_h = int(mon["height"]) or real_h
             raw = sct.grab(mon)
@@ -59,77 +62,102 @@ def capture_screen_jpeg(with_grid: bool = True, max_w: int = 1600, quality: int 
         img = img.resize((max_w, int(img.size[1] * scale)))
 
     if with_grid:
-        img = _draw_grid(img, real_w, real_h)
+        img = _draw_grid(img, real_w, real_h, origin_x, origin_y)
 
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=quality)
     return base64.b64encode(buf.getvalue()).decode("utf-8"), real_w, real_h
 
 
-def _draw_grid(img: Image.Image, real_w: int, real_h: int) -> Image.Image:
+def _draw_grid(
+    img: Image.Image,
+    real_w: int,
+    real_h: int,
+    origin_x: int = 0,
+    origin_y: int = 0,
+) -> Image.Image:
     base = img.convert("RGBA")
     overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     iw, ih = base.size
-    for rx in range(0, real_w + 1, 200):
+    for rx in range(0, real_w + 1, 100):
         px = int(round(rx * iw / real_w))
-        draw.line([(px, 0), (px, ih)], fill=(0, 220, 255, 70), width=1)
-        if 0 < rx < real_w:
-            draw.rectangle([px + 2, 2, px + 38, 16], fill=(0, 0, 0, 175))
-            draw.text((px + 4, 3), str(rx), fill=(0, 240, 255, 255))
-    for ry in range(0, real_h + 1, 200):
+        major = (rx % 200 == 0)
+        draw.line([(px, 0), (px, ih)], fill=(0, 220, 255, 80 if major else 34), width=1)
+        if major and 0 < rx < real_w:
+            draw.rectangle([px + 2, 2, px + 40, 16], fill=(0, 0, 0, 175))
+            draw.text((px + 4, 3), str(origin_x + rx), fill=(0, 240, 255, 255))
+    for ry in range(0, real_h + 1, 100):
         py = int(round(ry * ih / real_h))
-        draw.line([(0, py), (iw, py)], fill=(0, 220, 255, 70), width=1)
-        if 0 < ry < real_h:
-            draw.rectangle([2, py + 2, 38, py + 16], fill=(0, 0, 0, 175))
-            draw.text((4, py + 3), str(ry), fill=(255, 220, 0, 255))
+        major = (ry % 200 == 0)
+        draw.line([(0, py), (iw, py)], fill=(0, 220, 255, 80 if major else 34), width=1)
+        if major and 0 < ry < real_h:
+            draw.rectangle([2, py + 2, 40, py + 16], fill=(0, 0, 0, 175))
+            draw.text((4, py + 3), str(origin_y + ry), fill=(255, 220, 0, 255))
     return Image.alpha_composite(base, overlay).convert("RGB")
 
 
-def inspect_active_ui(max_elements: int = 35) -> Dict[str, Any]:
-    """Read real UI Automation elements from the foreground window (zero pixel guessing)."""
+def _walk_uia_elements(root_ctrl, elements: List[Dict[str, Any]], seen: set, max_elements: int, max_depth: int = 7) -> bool:
+    """Breadth-first walk over a UIA control tree; returns True if a password field is detected."""
+    has_pwd = False
+    stack = [(root_ctrl, 0)]
+    while stack and len(elements) < max_elements:
+        ctrl, depth = stack.pop(0)
+        if depth > max_depth:
+            continue
+        try:
+            ctype = ctrl.ControlTypeName or ""
+            if ctype == "EditControl" and getattr(ctrl, "IsPassword", False):
+                has_pwd = True
+            name = (ctrl.Name or "").strip()
+            if name and ctype in (
+                "ButtonControl", "EditControl", "TabItemControl",
+                "ListItemControl", "MenuItemControl", "HyperlinkControl",
+                "TextControl", "CheckBoxControl", "ComboBoxControl",
+            ):
+                rect = ctrl.BoundingRectangle
+                if rect and rect.width() > 6 and rect.height() > 6:
+                    cx = int((rect.left + rect.right) / 2)
+                    cy = int((rect.top + rect.bottom) / 2)
+                    key = (name[:30], cx // 8, cy // 8)
+                    if key not in seen:
+                        seen.add(key)
+                        elements.append(
+                            {
+                                "name": name[:60],
+                                "type": ctype.replace("Control", ""),
+                                "x": cx,
+                                "y": cy,
+                            }
+                        )
+            for child in (ctrl.GetChildren() or [])[:35]:
+                stack.append((child, depth + 1))
+        except Exception:
+            continue
+    return has_pwd
+
+
+def inspect_active_ui(max_elements: int = 80) -> Dict[str, Any]:
+    """Read real UIA elements from the foreground window AND the Windows taskbar (Shell_TrayWnd)."""
     result: Dict[str, Any] = {"window_title": "", "elements": [], "has_password_field": False}
     try:
         import uiautomation as auto
 
-        win = auto.GetForegroundControl()
-        if not win:
-            return result
-        result["window_title"] = (win.Name or "").strip()
         seen = set()
-        stack = [(win, 0)]
-        while stack and len(result["elements"]) < max_elements:
-            ctrl, depth = stack.pop(0)
-            if depth > 4:
-                continue
+        win = auto.GetForegroundControl()
+        if win:
+            result["window_title"] = (win.Name or "").strip()
+            if _walk_uia_elements(win, result["elements"], seen, max_elements, max_depth=7):
+                result["has_password_field"] = True
+
+        # Also inspect Windows taskbar so Start button, clock, and pinned apps are accurately mapped
+        if len(result["elements"]) < max_elements:
             try:
-                ctype = ctrl.ControlTypeName or ""
-                if ctype == "EditControl" and getattr(ctrl, "IsPassword", False):
-                    result["has_password_field"] = True
-                name = (ctrl.Name or "").strip()
-                if name and ctype in (
-                    "ButtonControl", "EditControl", "TabItemControl",
-                    "ListItemControl", "MenuItemControl", "HyperlinkControl", "TextControl",
-                ):
-                    rect = ctrl.BoundingRectangle
-                    if rect and rect.width() > 6 and rect.height() > 6:
-                        cx = int((rect.left + rect.right) / 2)
-                        cy = int((rect.top + rect.bottom) / 2)
-                        key = (name[:30], cx // 8, cy // 8)
-                        if key not in seen:
-                            seen.add(key)
-                            result["elements"].append(
-                                {
-                                    "name": name[:60],
-                                    "type": ctype.replace("Control", ""),
-                                    "x": cx,
-                                    "y": cy,
-                                }
-                            )
-                for child in (ctrl.GetChildren() or [])[:20]:
-                    stack.append((child, depth + 1))
+                taskbar = auto.WindowControl(searchDepth=1, ClassName="Shell_TrayWnd")
+                if taskbar.Exists(0, 0):
+                    _walk_uia_elements(taskbar, result["elements"], seen, max_elements, max_depth=5)
             except Exception:
-                continue
+                pass
     except Exception as exc:
         logger.debug("UIA inspect skipped: %s", exc)
     return result

@@ -248,6 +248,39 @@ def get_status_label(item=None):
     return "● الحالة: متوقف 🔴"
 
 
+def toggle_ui_visibility(icon=None, item=None):
+    """إظهار أو إخفاء نافذة واجهة سمير (أو فتحها إن لم تكن مفتوحة)."""
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        found = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def enum_cb(hwnd, _lp):
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length > 0:
+                buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buf, length + 1)
+                title = buf.value
+                if any(k in title for k in ("Samir", "سمير")) and "Tray" not in title:
+                    found.append(hwnd)
+            return True
+
+        user32.EnumWindows(enum_cb, 0)
+        if found:
+            hwnd = found[0]
+            if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+            else:
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                user32.SetForegroundWindow(hwnd)
+            return
+    except Exception:
+        pass
+    open_samir_window()
+
+
 def create_tray_app():
     global tray_icon_instance, server_status
     start_server_if_needed()
@@ -262,6 +295,7 @@ def create_tray_app():
         pystray.MenuItem(get_status_label, check_status_now, enabled=True),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("فتح سمير (Open Samir)", open_samir_window, default=True),
+        pystray.MenuItem("إظهار / إخفاء الواجهة (Show/Hide UI)", toggle_ui_visibility),
         pystray.MenuItem("فحص الاتصال الآن (Check Status)", check_status_now),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("فتح مجلد التحميلات (Downloads)", open_downloads_folder),

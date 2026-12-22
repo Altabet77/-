@@ -176,7 +176,7 @@ def run_task_sync(
             STATE["step"] = step_num
             STATE["updated_at"] = time.time()
 
-            ui = screen_vision.inspect_active_ui(max_elements=30)
+            ui = screen_vision.inspect_active_ui(max_elements=75)
             STATE["window_title"] = ui.get("window_title", "")
             # Privacy Gate: pause screenshot upload if a password field is focused!
             if ui.get("has_password_field"):
@@ -260,7 +260,7 @@ def run_task_sync(
             STATE["last_action"] = entry
             STATE["history"] = list(history)
             STATE["updated_at"] = time.time()
-            time.sleep(0.45)
+            time.sleep(0.20)
         else:
             status = "stopped"
             final_reply = "وصلت إلى الحد الأقصى للخطوات. أخبرني إن أردت المتابعة."

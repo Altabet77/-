@@ -236,15 +236,14 @@ def _overlay_loop() -> None:
             gx = max(-_TIP_X, int(x) - _TIP_X)
             gy = max(-_TIP_Y, int(y) - _TIP_Y)
             topmost_tick += 1
-            # Move via direct Win32 SetWindowPos + Tk geometry ONLY when position actually changed
-            if gx != last_gx or gy != last_gy or topmost_tick >= 40:
-                root.geometry(f"+{gx}+{gy}")
+            # Move via direct Win32 SetWindowPos ONLY when position actually changed (zero Tk geometry lag)
+            if gx != last_gx or gy != last_gy or topmost_tick >= 60:
                 user32.SetWindowPos(
                     hwnd, _HWND_TOPMOST, gx, gy, 0, 0,
                     _SWP_NOSIZE | _SWP_NOACTIVATE | _SWP_SHOWWINDOW,
                 )
                 last_gx, last_gy = gx, gy
-                if topmost_tick >= 40:
+                if topmost_tick >= 60:
                     topmost_tick = 0
 
             # Update canvas attributes ONLY when changed to eliminate Tk redraw lag
@@ -353,8 +352,8 @@ def glide_mouse(
         _STATE["label"] = label
 
     dist = math.hypot(x - cur_x, y - cur_y)
-    steps = max(18, min(42, int(dist / 22)))
-    duration = max(0.35, min(0.85, dist / 1100.0))
+    steps = max(8, min(16, int(dist / 65)))
+    duration = max(0.12, min(0.28, dist / 2800.0))
     dt = duration / steps
 
     for i in range(1, steps + 1):
