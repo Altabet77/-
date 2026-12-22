@@ -64,7 +64,15 @@ _APP_ALIASES: Dict[str, str] = {
     "settings": "ms-settings:",
     "الإعدادات": "ms-settings:",
     "chrome": "chrome",
+    "كروم": "chrome",
+    "جوجل كروم": "chrome",
+    "google chrome": "chrome",
     "edge": "msedge",
+    "ايدج": "msedge",
+    "إيدج": "msedge",
+    "browser": "https://www.google.com",
+    "المتصفح": "https://www.google.com",
+    "متصفح": "https://www.google.com",
     "youtube": "https://www.youtube.com",
     "يوتيوب": "https://www.youtube.com",
     "google": "https://www.google.com",
@@ -73,12 +81,12 @@ _APP_ALIASES: Dict[str, str] = {
     "سطح المكتب": str(Path.home() / "Desktop"),
 }
 
-_SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، تتصرف **كأنك ماوس ثانٍ حقيقي** ظاهر على شاشة المستخدم بدقة عالية جداً!
-في كل خطوة ستصلك صورة للشاشة الحالية **وعليها شبكة إحداثيات (Grid) شفافة** بأرقام واضحة بالبكسل الحقيقي (عرض × ارتفاع)، بالإضافة إلى هدف المستخدم وما فعلته سابقاً.
+_SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، مساعد ذكي تتحكم بجهاز Windows بدقة 100% مع مؤشر ماوس مرئي خاص بك!
+في كل خطوة ستصلك صورة للشاشة الحالية وعليها شبكة إحداثيات (Grid) مرقّمة بالبكسل الحقيقي (عرض × ارتفاع).
 
 أرجع كائن JSON واحد فقط (بدون أي نص خارج JSON):
 {
-  "thought": "حدّد حافتي العنصر على الشبكة (يسار/يمين، أعلى/أسفل) ثم احسب المركز بالضبط قبل اختيار action",
+  "thought": "تحليل قصير للخطوة التالية",
   "action": "move | click | double_click | right_click | drag | type | press | hotkey | scroll | open | create_folder | rename | copy | paste | move_file | wait | done | fail",
   "x": 0,
   "y": 0,
@@ -93,29 +101,24 @@ _SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، �
   "reply": "رد عربي قصير وطبيعي للمستخدم (فقط عند done أو fail)"
 }
 
-قواعد الدقة القصوى (مهمة جداً لتفادي النقر على العنصر المجاور):
-- اقرأ أرقام الشبكة المرسومة على الصورة **بعناية** (الخطوط الرئيسية كل 100 بكسل).
-- قبل النقر على أي أيقونة أو زر أو شريط بحث: حدّد موقعه بين خطَّي X (يسار ويمين) وبين خطَّي Y (أعلى وأسفل)، ثم اختر **المنتصف الهندسي (center)** بالضبط!
-- لا تخمّن الإحداثيات عشوائياً ولا تنقر قرب الحافة.
-- إذا كان الزر صغيراً (مثل أزرار شريط المهام أو أيقونات سطح المكتب)، خذ وقتك في مطابقته مع أقرب خط شبكة بدقة ±10 بكسل.
-
-قواعد الحركة المرئية على الشاشة:
-- **تحرك وانقر فعلياً بالماوس** بدل الأوامر الخفية!
-  - إذا قال المستخدم «افتح ابدأ» / «Start»: انظر لشريط المهام في الصورة، جد زر Windows/Start، وأرجع `click` بإحداثيات مركزه `(x, y)`!
-  - إذا قال «افتح المتصفح» / «افتح يوتيوب» / «افتح برنامج»: إذا كانت أيقونته ظاهرة على شريط المهام أو سطح المكتب فأرجع `click` (أو `double_click` لسطح المكتب) على مركزها! وإن لم تكن ظاهرة اضغط زر ابدأ `click` ثم اكتب اسم البرنامج `type` ثم `press` بـ `enter`.
-  - إذا قال «ابحث عن ...»: حدّد مركز شريط البحث في الصورة، أرجع `click` عليه، ثم في الخطوة التالية `type` بنص البحث، ثم `press` بـ `enter`!
-  - استخدم `open` **فقط** كحل أخير إذا لم تجد الأيقونة أو قائمة ابدأ.
-- لإدارة الملفات والمجلدات مباشرة: `create_folder`، `rename`، `copy`، `paste`، `move_file`.
-- الماوس والكيبورد:
-  - `move (x, y)`: تحريك مؤشر سمير المرئي
-  - `click / double_click / right_click (x, y)`: نقر مرئي
-  - `drag (x, y, to_x, to_y)`: سحب وإفلات مرئي
-  - `type (text, اختياري x, y)`: كتابة نص عربي أو إنجليزي عبر الحافظة
-  - `press (keys)`: مفتاح واحد مثل enter, tab, escape, backspace, delete, f2
-  - `hotkey (keys)`: اختصار مثل ctrl+c, ctrl+v, ctrl+l, win
-  - `scroll (amount)`: تمرير
-  - `wait (amount ms)`: انتظار
-  - `done (reply)` عند إتمام الهدف، و `fail (reply)` فقط إذا تعذّر تماماً.
+قواعد صارمة لتفادي الأخطاء (أولوية قصوى):
+1. **فتح المتصفح أو البرامج أو المواقع:**
+   - NEVER try to click tiny taskbar icons to open Chrome, Edge, Calculator, Notepad, Explorer, or YouTube! Guessing small taskbar icon pixels often clicks the neighboring app.
+   - Instead, **ALWAYS use `action="open"`**:
+     - «افتح المتصفح» / «افتح كروم» / «افتح جوجل» → `{"action":"open","text":"https://www.google.com"}` (أو `"chrome"` / `"msedge"`)
+     - «افتح يوتيوب» → `{"action":"open","text":"https://www.youtube.com"}`
+     - «ابحث في جوجل عن X» → `{"action":"open","text":"https://www.google.com/search?q=X"}`
+     - «ابحث في يوتيوب عن X» → `{"action":"open","text":"https://www.youtube.com/results?search_query=X"}`
+     - «افتح الآلة الحاسبة» → `{"action":"open","text":"calculator"}`
+     - «افتح المفكرة» → `{"action":"open","text":"notepad"}`
+     - «افتح الملفات / المستكشف» → `{"action":"open","text":"explorer"}`
+     - «افتح قائمة ابدأ» → `{"action":"hotkey","keys":"win"}`
+2. **الكتابة في شريط البحث أو شريط العنوان داخل المتصفح:**
+   - للكتابة في شريط العنوان بالمتصفح: استخدم `hotkey` بقيمة `"ctrl+l"` ثم `type` بالنص ثم `press` بقيمة `"enter"` (لا تخطئ أبداً!).
+   - للكتابة في أي مربع نص واضح على الشاشة: استخدم `type` مع إحداثيات مركز المربع `(x, y)` (حدّد حافتيه على الشبكة واحسب المنتصف الهندسي بالضبط).
+3. **إدارة الملفات والمجلدات:** استخدم `create_folder`، `rename`، `copy`، `paste`، `move_file` مباشرة.
+4. **النقر بالماوس (`click` / `double_click` / `right_click`):** استخدمه للعناصر الكبيرة والواضحة على الشاشة مع قراءة أرقام الشبكة بدقة واختيار **المنتصف الهندسي** للعنصر.
+5. **إنهاء المهمة:** عند إتمام الطلب أرجع `action="done"` مع رد عربي مختصر في `reply`.
 """
 
 
@@ -305,17 +308,67 @@ def _call_vision_llm(
     raise RuntimeError("لا يوجد مفتاح GEMINI_API_KEY أو GROQ_API_KEY صالح لوضع الطيار.")
 
 
-def _type_unicode(text: str) -> None:
-    import pyautogui
+def _set_clipboard_unicode(text: str) -> None:
+    """Set Windows clipboard with UTF-16LE text using pure Win32 API (100% Arabic-safe, no PowerShell)."""
+    import ctypes.wintypes as wt
 
-    escaped = text.replace("'", "''")
-    subprocess.run(
-        ["powershell", "-NoProfile", "-Command", f"Set-Clipboard -Value '{escaped}'"],
-        check=True,
-        creationflags=0x08000000,
-    )
+    CF_UNICODETEXT = 13
+    GMEM_MOVEABLE = 0x0002
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+
+    kernel32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wt.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wt.HGLOBAL]
+    kernel32.GlobalLock.restype = wt.LPVOID
+    kernel32.GlobalUnlock.argtypes = [wt.HGLOBAL]
+    user32.OpenClipboard.argtypes = [wt.HWND]
+    user32.SetClipboardData.argtypes = [wt.UINT, wt.HANDLE]
+
+    data = (text + "\0").encode("utf-16-le")
+    for _ in range(5):
+        if user32.OpenClipboard(None):
+            try:
+                user32.EmptyClipboard()
+                hmem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+                if not hmem:
+                    raise MemoryError("GlobalAlloc failed")
+                ptr = kernel32.GlobalLock(hmem)
+                if not ptr:
+                    raise MemoryError("GlobalLock failed")
+                try:
+                    ctypes.memmove(ptr, data, len(data))
+                finally:
+                    kernel32.GlobalUnlock(hmem)
+                user32.SetClipboardData(CF_UNICODETEXT, hmem)
+                return
+            finally:
+                user32.CloseClipboard()
+        time.sleep(0.05)
+    raise RuntimeError("تعذّر فتح حافظة Windows للكتابة.")
+
+
+def _send_ctrl_v() -> None:
+    """Send hardware Ctrl+V via Win32 keybd_event (works on BOTH Arabic & English keyboard layouts)."""
+    VK_CONTROL = 0x11
+    VK_V = 0x56
+    KEYEVENTF_KEYUP = 0x0002
+    u32 = ctypes.windll.user32
+    u32.keybd_event(VK_CONTROL, 0, 0, 0)
+    time.sleep(0.02)
+    u32.keybd_event(VK_V, 0, 0, 0)
+    time.sleep(0.02)
+    u32.keybd_event(VK_V, 0, KEYEVENTF_KEYUP, 0)
+    time.sleep(0.02)
+    u32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
+
+
+def _type_unicode(text: str) -> None:
+    """Reliably type Arabic or English text into the focused field."""
+    _set_clipboard_unicode(text)
     time.sleep(0.08)
-    pyautogui.hotkey("ctrl", "v")
+    _send_ctrl_v()
+    time.sleep(0.06)
 
 
 def _open_target(target: str) -> str:
@@ -398,15 +451,33 @@ def _execute_action(step: Dict[str, Any], real_w: int, real_h: int) -> str:
         parts = [p.strip() for p in re.split(r"[+\s]+", keys or text.lower()) if p.strip()]
         if parts:
             pilot_cursor.pulse(label="+".join(parts), color="#00d4ff")
-            pyautogui.hotkey(*parts)
+            if parts == ["ctrl", "v"]:
+                _send_ctrl_v()
+            elif parts == ["ctrl", "l"]:
+                # Hardware Ctrl+L works on Arabic & English keyboard layouts
+                u32 = ctypes.windll.user32
+                u32.keybd_event(0x11, 0, 0, 0)
+                time.sleep(0.02)
+                u32.keybd_event(0x4C, 0, 0, 0)
+                time.sleep(0.02)
+                u32.keybd_event(0x4C, 0, 2, 0)
+                time.sleep(0.02)
+                u32.keybd_event(0x11, 0, 2, 0)
+            else:
+                pyautogui.hotkey(*parts)
         return f"اختصار: {'+'.join(parts)}"
     if action == "scroll":
         pilot_cursor.show(label="سمير • تمرير", color="#00d4ff")
         pyautogui.scroll(amount)
         return f"تمرير ({amount})"
     if action == "open":
-        pilot_cursor.show(label=f"فتح: {(text or keys)[:18]}", color="#2ecc71")
-        return _open_target(text or keys)
+        target = text or keys
+        u32 = ctypes.windll.user32
+        w = int(u32.GetSystemMetrics(0)) or real_w
+        h = int(u32.GetSystemMetrics(1)) or real_h
+        pilot_cursor.glide_mouse(w // 2, h // 2, label=f"فتح: {target[:18]}", color="#2ecc71")
+        pilot_cursor.pulse(label=f"فتح: {target[:18]}", color="#2ecc71")
+        return _open_target(target)
 
     # ── File & Folder Actions ────────────────────────────────────────────────
     if action == "create_folder":
