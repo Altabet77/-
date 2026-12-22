@@ -73,12 +73,12 @@ _APP_ALIASES: Dict[str, str] = {
     "سطح المكتب": str(Path.home() / "Desktop"),
 }
 
-_SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، تتصرف **كأنك ماوس ثانٍ حقيقي** ظاهر على شاشة المستخدم!
-في كل خطوة ستصلك صورة للشاشة الحالية مع أبعادها الحقيقية (عرض × ارتفاع) وهدف المستخدم وما فعلته سابقاً.
+_SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، تتصرف **كأنك ماوس ثانٍ حقيقي** ظاهر على شاشة المستخدم بدقة عالية جداً!
+في كل خطوة ستصلك صورة للشاشة الحالية **وعليها شبكة إحداثيات (Grid) شفافة** بأرقام واضحة بالبكسل الحقيقي (عرض × ارتفاع)، بالإضافة إلى هدف المستخدم وما فعلته سابقاً.
 
 أرجع كائن JSON واحد فقط (بدون أي نص خارج JSON):
 {
-  "thought": "تحليل قصير لما تراه وما ستفعله الآن",
+  "thought": "حدّد حافتي العنصر على الشبكة (يسار/يمين، أعلى/أسفل) ثم احسب المركز بالضبط قبل اختيار action",
   "action": "move | click | double_click | right_click | drag | type | press | hotkey | scroll | open | create_folder | rename | copy | paste | move_file | wait | done | fail",
   "x": 0,
   "y": 0,
@@ -93,11 +93,17 @@ _SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، �
   "reply": "رد عربي قصير وطبيعي للمستخدم (فقط عند done أو fail)"
 }
 
-قواعد مهمة جداً (الأولوية للحركة المرئية على الشاشة):
+قواعد الدقة القصوى (مهمة جداً لتفادي النقر على العنصر المجاور):
+- اقرأ أرقام الشبكة المرسومة على الصورة **بعناية** (الخطوط الرئيسية كل 100 بكسل).
+- قبل النقر على أي أيقونة أو زر أو شريط بحث: حدّد موقعه بين خطَّي X (يسار ويمين) وبين خطَّي Y (أعلى وأسفل)، ثم اختر **المنتصف الهندسي (center)** بالضبط!
+- لا تخمّن الإحداثيات عشوائياً ولا تنقر قرب الحافة.
+- إذا كان الزر صغيراً (مثل أزرار شريط المهام أو أيقونات سطح المكتب)، خذ وقتك في مطابقته مع أقرب خط شبكة بدقة ±10 بكسل.
+
+قواعد الحركة المرئية على الشاشة:
 - **تحرك وانقر فعلياً بالماوس** بدل الأوامر الخفية!
-  - إذا قال المستخدم «افتح ابدأ» / «Start»: انظر لشريط المهام في الصورة، جد زر Windows/Start، وأرجع `click` بإحداثياته `(x, y)`!
-  - إذا قال «افتح المتصفح» / «افتح يوتيوب» / «افتح برنامج»: إذا كانت أيقونته ظاهرة على شريط المهام أو سطح المكتب فأرجع `click` (أو `double_click` لسطح المكتب) عليها مباشرة! وإن لم تكن ظاهرة اضغط زر ابدأ `click` ثم اكتب اسم البرنامج `type` ثم `press` بـ `enter`.
-  - إذا قال «ابحث عن ...»: حدّد مكان شريط البحث في الصورة، أرجع `click` عليه، ثم في الخطوة التالية `type` بنص البحث، ثم `press` بـ `enter`!
+  - إذا قال المستخدم «افتح ابدأ» / «Start»: انظر لشريط المهام في الصورة، جد زر Windows/Start، وأرجع `click` بإحداثيات مركزه `(x, y)`!
+  - إذا قال «افتح المتصفح» / «افتح يوتيوب» / «افتح برنامج»: إذا كانت أيقونته ظاهرة على شريط المهام أو سطح المكتب فأرجع `click` (أو `double_click` لسطح المكتب) على مركزها! وإن لم تكن ظاهرة اضغط زر ابدأ `click` ثم اكتب اسم البرنامج `type` ثم `press` بـ `enter`.
+  - إذا قال «ابحث عن ...»: حدّد مركز شريط البحث في الصورة، أرجع `click` عليه، ثم في الخطوة التالية `type` بنص البحث، ثم `press` بـ `enter`!
   - استخدم `open` **فقط** كحل أخير إذا لم تجد الأيقونة أو قائمة ابدأ.
 - لإدارة الملفات والمجلدات مباشرة: `create_folder`، `rename`، `copy`، `paste`، `move_file`.
 - الماوس والكيبورد:
@@ -162,16 +168,57 @@ def _esc_watcher() -> None:
         time.sleep(0.05)
 
 
+def _draw_coord_grid(img, real_w: int, real_h: int):
+    """Draw a subtle coordinate grid labeled in REAL screen pixels (only on the LLM image copy)."""
+    from PIL import Image, ImageDraw
+
+    base = img.convert("RGBA")
+    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    iw, ih = base.size
+    step = 100
+
+    for rx in range(0, real_w + 1, step):
+        px = int(round(rx * iw / real_w))
+        major = (rx % 200 == 0)
+        draw.line([(px, 0), (px, ih)], fill=(0, 220, 255, 85 if major else 40), width=1)
+        if major and 0 < rx < real_w:
+            draw.rectangle([px + 2, 2, px + 36, 16], fill=(0, 0, 0, 170))
+            draw.text((px + 4, 3), str(rx), fill=(0, 240, 255, 255))
+            draw.rectangle([px + 2, ih - 16, px + 36, ih - 2], fill=(0, 0, 0, 170))
+            draw.text((px + 4, ih - 15), str(rx), fill=(0, 240, 255, 255))
+
+    for ry in range(0, real_h + 1, step):
+        py = int(round(ry * ih / real_h))
+        major = (ry % 200 == 0)
+        draw.line([(0, py), (iw, py)], fill=(0, 220, 255, 85 if major else 40), width=1)
+        if major and 0 < ry < real_h:
+            draw.rectangle([2, py + 2, 36, py + 16], fill=(0, 0, 0, 170))
+            draw.text((4, py + 3), str(ry), fill=(255, 220, 0, 255))
+            draw.rectangle([iw - 36, py + 2, iw - 2, py + 16], fill=(0, 0, 0, 170))
+            draw.text((iw - 34, py + 3), str(ry), fill=(255, 220, 0, 255))
+
+    return Image.alpha_composite(base, overlay).convert("RGB")
+
+
 def _capture_screen() -> tuple[str, int, int]:
-    """Capture screen -> (base64 JPEG of resized image, real_width, real_height)."""
+    """Capture screen -> (base64 JPEG with real-pixel grid, real_width, real_height)."""
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
     img = ImageGrab.grab()
-    real_w, real_h = img.size
-    max_w = 1280
-    if real_w > max_w:
-        scale = max_w / real_w
-        img = img.resize((max_w, int(real_h * scale)))
+    u32 = ctypes.windll.user32
+    real_w = int(u32.GetSystemMetrics(0)) or img.size[0]
+    real_h = int(u32.GetSystemMetrics(1)) or img.size[1]
+    max_w = 1600
+    if img.size[0] > max_w:
+        scale = max_w / img.size[0]
+        img = img.resize((max_w, int(img.size[1] * scale)))
+    # Draw crisp real-pixel coordinate grid so Gemini clicks the EXACT center of icons/buttons
+    gridded = _draw_coord_grid(img, real_w, real_h)
     buf = io.BytesIO()
-    img.convert("RGB").save(buf, format="JPEG", quality=72)
+    gridded.save(buf, format="JPEG", quality=82)
     return base64.b64encode(buf.getvalue()).decode("utf-8"), real_w, real_h
 
 
