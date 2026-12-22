@@ -48,6 +48,7 @@ TOOL_RISK_MAP: Dict[str, RiskLevel] = {
     "take_screenshot": RiskLevel.LOW,
     "mouse_control": RiskLevel.LOW,
     "keyboard_control": RiskLevel.LOW,
+    "samir_vision_control": RiskLevel.LOW,  # تملك بوابة أمان داخلية خاصة (safety_guard) لكل خطوة
     "antigravity_list_skills": RiskLevel.LOW,
     "antigravity_read_skill": RiskLevel.LOW,
     "antigravity_get_status": RiskLevel.LOW,
