@@ -23,6 +23,7 @@ from app.api.routes_custom_rules import router as custom_rules_router
 from app.api.routes_pilot import router as pilot_router
 from app.api.routes_vision_control import router as vision_control_router
 from app.api.routes_images import router as images_router
+from app.api.routes_photoshop_pilot import router as photoshop_pilot_router
 
 # تحميل جميع الأدوات عند بدء التشغيل
 import app.tools.default_tools          # الأدوات الأساسية: الوقت، الذاكرة، النظام
@@ -49,6 +50,7 @@ import app.tools.self_evolution_tool     # التطوير الذاتي وتغي�
 import app.tools.video_studio_tool       # استوديو إنتاج ومونتاج الفيديو بالذكاء الاصطناعي (FFmpeg + ElevenLabs)
 import app.tools.pilot_mode              # وضع الطيار (Pilot Mode) للتحكم الكامل بالجهاز وبلا يدين
 import app.tools.vision_control_tool     # أداة Samir Vision & Control (UIA + Vision + Safety Gate)
+import app.tools.photoshop_pilot_tool    # وضع الرسام داخل Adobe Photoshop (Samir Photoshop Pilot Mode)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -115,6 +117,7 @@ app.include_router(projects_router, prefix="/api/v1")
 app.include_router(pilot_router, prefix="/api/v1")
 app.include_router(vision_control_router, prefix="/api/v1")
 app.include_router(images_router, prefix="/api/v1")
+app.include_router(photoshop_pilot_router, prefix="/api/v1")
 app.include_router(auth_router)
 app.include_router(ws_router)
 
