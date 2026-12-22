@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import collections
 import ctypes
+import io
 import json
 import logging
 import os
@@ -30,9 +31,12 @@ import subprocess
 import sys
 import threading
 import time
+import wave
 import webbrowser
 from pathlib import Path
 from urllib.parse import urlparse
+
+os.environ.setdefault("FOR_DISABLE_CONSOLE_CTRL_HANDLER", "1")
 
 import httpx
 import numpy as np
@@ -184,6 +188,11 @@ def _uses_local_omniroute() -> bool:
     """False when OMNIROUTE_URL points elsewhere or ULTRON_PROVIDER skips OmniRoute."""
     if os.environ.get("ULTRON_PROVIDER"):
         return False
+    if KEYS.exists():
+        for raw in KEYS.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line.startswith("ULTRON_PROVIDER=") and line.split("=", 1)[1].strip():
+                return False
     url = urlparse(os.environ.get("OMNIROUTE_URL", "http://127.0.0.1:20128"))
     return url.hostname in ("127.0.0.1", "localhost", "::1") and url.port == 20128
 
@@ -379,7 +388,7 @@ class Mouth:
         threading.Thread(target=self._loop, daemon=True, name="ultron-mouth").start()
 
     def say(self, text: str) -> None:
-        if re.search(r"[a-z0-9]", text, re.I):
+        if re.search(r"[a-z0-9\u0600-\u06FF]", text, re.I):
             self.q.put((self.gen, text))
 
     def stop(self) -> None:
@@ -573,13 +582,52 @@ class Ears:
         self.app = app
         self.restart = threading.Event()
 
+    def _groq_key(self) -> str:
+        k = os.environ.get("GROQ_API_KEY", "").strip()
+        if k:
+            return k
+        if KEYS.exists():
+            for raw in KEYS.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if line.startswith("GROQ_API_KEY="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+        return ""
+
+    def _groq_transcribe(self, audio: np.ndarray) -> str | None:
+        key = self._groq_key()
+        if not key:
+            return None
+        try:
+            pcm = np.clip(audio * 32767.0, -32768, 32767).astype(np.int16)
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(pcm.tobytes())
+            r = httpx.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {key}"},
+                data={
+                    "model": os.environ.get("GROQ_STT_MODEL", "whisper-large-v3-turbo"),
+                    "language": _stt_language(),
+                },
+                files={"file": ("speech.wav", buf.getvalue(), "audio/wav")},
+                timeout=12.0,
+            )
+            if r.status_code == 200:
+                return (r.json().get("text") or "").strip()
+            log.warning("Groq STT HTTP %d: %s", r.status_code, r.text[:120])
+        except Exception as exc:
+            log.warning("Groq STT failed (%s); falling back to local Whisper", type(exc).__name__)
+        return None
+
     def _models(self):
         from faster_whisper import WhisperModel
 
-        # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
-        # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
         wake = WhisperModel("tiny.en", device="cpu", compute_type="int8", cpu_threads=2)
-        # Arabic needs a multilingual model ("small" by default; base.en is English-only).
+        if self._groq_key():
+            return wake, None
         stt = WhisperModel(
             i18n.stt_model("base.en"),
             device="cpu",
@@ -730,17 +778,18 @@ class Ears:
                 return
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
-        # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
-        # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
-        segs, _ = stt.transcribe(
-            audio,
-            language=_stt_language(),
-            beam_size=5,
-            vad_filter=True,
-            initial_prompt=_STT_HINTS,
-            hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
-        )
-        text = " ".join(seg.text for seg in segs).strip()
+        text = self._groq_transcribe(audio)
+        if text is None and stt is not None:
+            segs, _ = stt.transcribe(
+                audio,
+                language=_stt_language(),
+                beam_size=5,
+                vad_filter=True,
+                initial_prompt=_STT_HINTS,
+                hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
+            )
+            text = " ".join(seg.text for seg in segs).strip()
+        text = (text or "").strip()
         text = _WAKE_PREFIX.sub("", text).strip()
         log.info("Heard: %s", text[:200])
         if not text or _HALLUCINATION.match(text):
@@ -924,6 +973,22 @@ class Widget:
     SIZE = 96
 
     def __init__(self, app: UltronApp):
+        # Fix Tcl/Tk paths when launched from a PyInstaller wrapper that injects _MEI* env vars.
+        tcl_root = Path(sys.base_prefix) / "tcl"
+        tcl_lib = os.environ.get("TCL_LIBRARY", "")
+        if not tcl_lib or not (Path(tcl_lib) / "init.tcl").exists():
+            candidate = tcl_root / "tcl8.6"
+            if candidate.exists():
+                os.environ["TCL_LIBRARY"] = str(candidate)
+            else:
+                os.environ.pop("TCL_LIBRARY", None)
+        tk_lib = os.environ.get("TK_LIBRARY", "")
+        if not tk_lib or not (Path(tk_lib) / "tk.tcl").exists():
+            candidate_tk = tcl_root / "tk8.6"
+            if candidate_tk.exists():
+                os.environ["TK_LIBRARY"] = str(candidate_tk)
+            else:
+                os.environ.pop("TK_LIBRARY", None)
         import tkinter as tk
 
         self.app = app
@@ -1224,10 +1289,44 @@ class UltronApp:
 
         return fn
 
+    def _set_voice(self, voice_id: str):
+        def fn(_icon, _item):
+            self.s["voice"] = voice_id
+            self.s["private_voice"] = False
+            save_settings(self.s)
+
+        return fn
+
     def menu(self):
         import pystray
         from pystray import MenuItem as Item
+        from ultron import ultron_voice
 
+        all_voices = ultron_voice.list_voices()
+        male_items = [
+            Item(
+                v["name"],
+                self._set_voice(v["id"]),
+                checked=lambda _i, vid=v["id"]: (self.s.get("voice") or ultron_voice.DEFAULT_FISH_VOICE) == vid,
+                radio=True,
+            )
+            for v in all_voices
+            if v["gender"] == "male"
+        ]
+        female_items = [
+            Item(
+                v["name"],
+                self._set_voice(v["id"]),
+                checked=lambda _i, vid=v["id"]: self.s.get("voice") == vid,
+                radio=True,
+            )
+            for v in all_voices
+            if v["gender"] == "female"
+        ]
+        voice_menu = pystray.Menu(
+            Item("أصوات رجال (Male)", pystray.Menu(*male_items)),
+            Item("أصوات نساء (Female)", pystray.Menu(*female_items)),
+        )
         mics = [
             Item(
                 n,
@@ -1254,6 +1353,7 @@ class UltronApp:
                 self._toggle("private_voice"),
                 checked=lambda _i: self.s["private_voice"],
             ),
+            Item("Voice (Fish Audio)", voice_menu),
             Item("Microphone", pystray.Menu(*mics)),
             Item(
                 "Start with Windows",

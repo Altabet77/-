@@ -53,6 +53,11 @@ BRAIN_MODEL = os.environ.get("ULTRON_BRAIN_MODEL", CLOUD_MODEL)
 # ponytail: one provider at a time; failover across providers is OmniRoute's job (#50).
 PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
     # Defaults checked 2026-12-16; models come and go, so ULTRON_BRAIN_MODEL overrides.
+    "groq": (
+        "https://api.groq.com/openai/v1",
+        "GROQ_API_KEY",
+        "qwen/qwen3.8-27b",
+    ),
     "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY", "gpt-6-luna"),
     "gemini": (
         "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -78,28 +83,31 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
 
 def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
     """(chat URL, headers, model): OmniRoute, or the provider ULTRON_PROVIDER names."""
-    name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
+    from ultron.server.cloud_router import _load_keys
+
+    keys = _load_keys()
+    name = (os.environ.get("ULTRON_PROVIDER") or keys.get("ULTRON_PROVIDER") or "").strip().lower()
     if name not in PROVIDERS:
         key = os.environ.get("OMNIROUTE_API_KEY", "").strip()
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         return f"{OMNIROUTE}/v1/chat/completions", headers, model
-    from ultron.server.cloud_router import _load_keys
 
     base, key_name, default = PROVIDERS[name]
     base = os.environ.get("ULTRON_API_BASE", base).rstrip("/")
-    key = os.environ.get(key_name) or _load_keys().get(key_name, "")
+    key = os.environ.get(key_name) or keys.get(key_name, "")
+    env_model = (os.environ.get("ULTRON_BRAIN_MODEL") or keys.get("ULTRON_BRAIN_MODEL") or "").strip()
     if model in (
         CLOUD_MODEL,
         "ultron-free",
     ):  # OmniRoute's combo name means nothing to a provider
-        model = default
+        model = env_model or default
     elif name == "nvidia" and model.startswith("nvidia/") and model.count("/") >= 2:
         model = model.removeprefix("nvidia/")
     return f"{base}/chat/completions", {"Authorization": f"Bearer {key}"}, model
 
 
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
+LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:4b")
 
 _YES = re.compile(
     r"^\s*(yes|yeah|yep|yup|ok(ay)?|sure|send( it| now)?|go ahead|confirm(ed)?|do it|"
@@ -635,14 +643,14 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     if _skip_dead_omniroute(url, headers):
         return _local(messages)
     body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 700}
-    if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
+    if not headers or "groq.com" in url:  # Groq & OmniRoute support reasoning_effort=none
         body["reasoning_effort"] = "none"
     if tools:
         body["tools"] = _tools()
     try:
         t = time.time()
         r = httpx.post(
-            url, json=body, headers=headers, timeout=httpx.Timeout(60, connect=2.0)
+            url, json=body, headers=headers, timeout=httpx.Timeout(30, connect=3.0)
         )
         r.raise_for_status()
         if not headers and url == f"{OMNIROUTE}/v1/chat/completions":
@@ -687,7 +695,8 @@ def _chat_stream(  # -> Generator[str, None, dict]
         "tools": _tools(own_browser),
     }
     if headers:  # a provider directly: some reject reasoning_effort
-        body.pop("reasoning_effort")
+        if "groq.com" not in url:
+            body.pop("reasoning_effort", None)
         if "api.openai.com" in url:  # OpenAI's GPT-6 models refuse a temperature
             body.pop("temperature")
     content, calls, t = "", {}, time.time()
@@ -750,6 +759,60 @@ def _chat_stream(  # -> Generator[str, None, dict]
             and isinstance(exc, httpx.ConnectError)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
+        # Automatic cloud fallback to Gemini when primary (e.g. Groq) fails or hits rate limit.
+        if "generativelanguage.googleapis.com" not in url:
+            from ultron.server.cloud_router import _load_keys
+
+            gkey = os.environ.get("GEMINI_API_KEY") or _load_keys().get("GEMINI_API_KEY", "")
+            if gkey:
+                logger.warning("Primary cloud brain failed (%s); falling back to Gemini", exc)
+                gbody: dict[str, Any] = {
+                    "model": "gemini-3.5-flash-lite",
+                    "messages": messages,
+                    "max_tokens": 700,
+                    "stream": True,
+                    "tools": _tools(own_browser),
+                }
+                gcontent, gcalls = "", {}
+                try:
+                    with httpx.stream(
+                        "POST",
+                        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                        json=gbody,
+                        headers={"Authorization": f"Bearer {gkey}"},
+                        timeout=httpx.Timeout(30, connect=3.0, read=20),
+                    ) as gr:
+                        gr.raise_for_status()
+                        for line in gr.iter_lines():
+                            if not line.startswith("data:"):
+                                continue
+                            data = line[5:].strip()
+                            if data == "[DONE]":
+                                break
+                            chunk = json.loads(data)
+                            choice = (chunk.get("choices") or [{}])[0]
+                            delta = choice.get("delta") or choice.get("message") or {}
+                            if delta.get("content"):
+                                gcontent += delta["content"]
+                                yield delta["content"]
+                            for tc in delta.get("tool_calls") or []:
+                                slot = gcalls.setdefault(
+                                    tc.get("index", len(gcalls)),
+                                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                                )
+                                fn = tc.get("function") or {}
+                                slot["id"] = tc.get("id") or slot["id"]
+                                slot["function"]["name"] = slot["function"]["name"] or fn.get("name") or ""
+                                slot["function"]["arguments"] += fn.get("arguments") or ""
+                    return {
+                        "role": "assistant",
+                        "content": gcontent,
+                        "tool_calls": [gcalls[k] for k in sorted(gcalls)] or None,
+                    }
+                except Exception as gexc:
+                    if gcontent or gcalls:
+                        raise
+                    logger.warning("Gemini fallback also failed (%s)", gexc)
         logger.warning(
             "Cloud brain stream failed (%s); using local %s without tools",
             exc,
@@ -2037,16 +2100,32 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
 
 class _SpeakRequest(BaseModel):
     text: str = Field(max_length=1500)
+    voice: str | None = None
+
+
+@ultron_router.get("/v1/ultron/voices")
+def ultron_voices(request: Request) -> dict[str, Any]:
+    """Return available Fish Audio Arabic voices (male & female) and current active voice."""
+    _check(request)
+    from ultron import ultron_voice
+
+    voices = ultron_voice.list_voices()
+    return {
+        "active": ultron_voice.active_voice(),
+        "voices": voices,
+        "male": [v for v in voices if v["gender"] == "male"],
+        "female": [v for v in voices if v["gender"] == "female"],
+    }
 
 
 @ultron_router.post("/v1/ultron/speak")
 def ultron_speak(req: _SpeakRequest, request: Request) -> Response:
-    """Ultron's voice for the HUD: Edge neural voice + metallic effect, as WAV."""
+    """Ultron's voice for the HUD: Fish Audio Arabic (or Edge fallback), as WAV."""
     _check(request, json_body=True)
     from ultron import ultron_voice
 
     try:
-        audio, sr = ultron_voice.synth(req.text)
+        audio, sr = ultron_voice.synth(req.text, req.voice)
     except Exception as exc:
         logger.warning("Ultron voice failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="voice unavailable") from exc

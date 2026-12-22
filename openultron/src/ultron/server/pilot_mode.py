@@ -214,11 +214,11 @@ def _plain(screen: str) -> str:
 
 
 def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
-    """Streamed text from Pilot's model, else the brain's (no tools: the commands are
-    the tools)."""
+    """Streamed text from Pilot's model, with automatic Gemini fallback on failure/429."""
     import httpx
 
     from ultron.server import ultron_brain as b
+    from ultron.server.cloud_router import _load_keys
 
     url, headers, model = b._endpoint(b.BRAIN_MODEL)
     body: dict[str, Any] = {
@@ -228,18 +228,58 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
         "temperature": 0.1,
         "stream": True,
     }
-    tries = [body]
+    if "groq.com" in url:
+        body["reasoning_effort"] = "none"
+    tries: list[tuple[str, dict[str, Any], dict[str, str]]] = [(url, body, headers)]
     if not headers:  # OmniRoute: Pilot's own model first, the brain's if that fails
         body["reasoning_effort"] = "none"
-        tries.insert(0, {**body, "model": MODEL})
-    for i, req in enumerate(tries):
+        tries.insert(0, (url, {**body, "model": MODEL}, headers))
+
+    # Add cross-provider cloud fallback (Gemini <-> Groq) so Pilot mode never stalls.
+    gkey = os.environ.get("GEMINI_API_KEY") or _load_keys().get("GEMINI_API_KEY", "")
+    if gkey and "generativelanguage.googleapis.com" not in url:
+        tries.append(
+            (
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                {
+                    "model": "gemini-3.5-flash-lite",
+                    "messages": messages,
+                    "max_tokens": 400,
+                    "temperature": 0.1,
+                    "stream": True,
+                },
+                {"Authorization": f"Bearer {gkey}"},
+            )
+        )
+    grkey = os.environ.get("GROQ_API_KEY") or _load_keys().get("GROQ_API_KEY", "")
+    if grkey and "groq.com" not in url:
+        tries.append(
+            (
+                "https://api.groq.com/openai/v1/chat/completions",
+                {
+                    "model": "qwen/qwen3.8-27b",
+                    "messages": messages,
+                    "max_tokens": 400,
+                    "temperature": 0.1,
+                    "reasoning_effort": "none",
+                    "stream": True,
+                },
+                {"Authorization": f"Bearer {grkey}"},
+            )
+        )
+
+    last_exc: Exception | None = None
+    for i, (turl, req, thdr) in enumerate(tries):
         try:
-            yield from _post(httpx, url, req, headers)
+            yield from _post(httpx, turl, req, thdr)
             return
-        except httpx.HTTPStatusError:
+        except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+            last_exc = exc
             if i == len(tries) - 1:
                 raise
-            logger.warning("Pilot model %s failed; using the brain's", req["model"])
+            logger.warning("Pilot model %s failed (%s); trying fallback", req["model"], exc)
+    if last_exc:
+        raise last_exc
 
 
 def _post(httpx, url: str, body: dict[str, Any], headers: dict[str, str]):  # noqa: ANN001

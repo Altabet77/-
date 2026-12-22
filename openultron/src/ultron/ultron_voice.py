@@ -13,11 +13,125 @@ import os
 import re
 import threading
 
+import httpx
 import numpy as np
 
 from ultron import i18n
+from ultron.core.paths import get_config_dir
 
-# Arabic fork: the default voice is an Arabic Edge voice; ULTRON_VOICE still overrides.
+# Fish Audio Arabic voices imported from Samir (11 male, 5 female).
+FISH_VOICES: list[dict[str, str]] = [
+    {"id": "fish:10c5c2a37a284a81bb0cf3c53955d795", "name": "سلطان (افتراضي - هادئ)", "gender": "male"},
+    {"id": "fish:fd176117735446968cca7911ee4da42b", "name": "راشد (عميق ستوديو)", "gender": "male"},
+    {"id": "fish:c533f6b72d144c79a4101e6aeafec105", "name": "طارق (عميق وواثق)", "gender": "male"},
+    {"id": "fish:b9a79210c4ac4ae79a1e261b08c24c53", "name": "عمران (عميق سردي)", "gender": "male"},
+    {"id": "fish:f2abb5a820ea4680bd66302e2fcae4d4", "name": "وليد (جهوري فخم)", "gender": "male"},
+    {"id": "fish:c5e29b662aa34473b289946d2c7345f6", "name": "باسل (عميق موزون)", "gender": "male"},
+    {"id": "fish:3e5728b4258441a691ebcdb3b28fa921", "name": "آدم (تعليمي واضح)", "gender": "male"},
+    {"id": "fish:4ae8035412204244b482d33a642a7c46", "name": "كريم (سلس ونقي)", "gender": "male"},
+    {"id": "fish:e82e453034a84376a14bb8438fafe9a3", "name": "أحمد (تعليمي حيوي)", "gender": "male"},
+    {"id": "fish:97fc56d653504dbdab60624563726bab", "name": "يوسف (شبابي طبيعي)", "gender": "male"},
+    {"id": "fish:5d4de7399b2a467a9ef610f1902fee2d", "name": "فيصل (دافئ وودود)", "gender": "male"},
+    {"id": "fish:4ac8915eb1e04bb5a46d1e1889222f75", "name": "شام (ناعمة - شامي)", "gender": "female"},
+    {"id": "fish:17570988ac824a41906c75f1cb0c4fd8", "name": "سارة (هادئة - خليجي)", "gender": "female"},
+    {"id": "fish:8c476d81a36a40d68975b5cd6640f028", "name": "عبير (دافئة - خليجي)", "gender": "female"},
+    {"id": "fish:1d785d369dbf41589e421f4c72713629", "name": "ليلى (دافئة ومريحة)", "gender": "female"},
+    {"id": "fish:866bfff1e980487f8daddca208e920be", "name": "ميرا (ناعمة وشبابية)", "gender": "female"},
+]
+DEFAULT_FISH_VOICE = "fish:10c5c2a37a284a81bb0cf3c53955d795"
+_FISH_CLIENT: httpx.Client | None = None
+_FISH_LOCK = threading.Lock()
+
+
+def _cloud_env(name: str, default: str = "") -> str:
+    val = os.environ.get(name, "").strip()
+    if val:
+        return val
+    env_file = get_config_dir() / "cloud-keys.env"
+    if env_file.exists():
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                if k.strip() == name:
+                    return v.strip().strip('"').strip("'")
+    return default
+
+
+def _fish_client() -> httpx.Client:
+    global _FISH_CLIENT
+    with _FISH_LOCK:
+        if _FISH_CLIENT is None or _FISH_CLIENT.is_closed:
+            _FISH_CLIENT = httpx.Client(timeout=20.0)
+        return _FISH_CLIENT
+
+
+def _fish_synth(text: str, reference_id: str) -> tuple[np.ndarray, int]:
+    """Synthesize natural Arabic/multilingual speech via Fish Audio API."""
+    import soundfile as sf
+
+    api_key = _cloud_env("FISH_AUDIO_API_KEY")
+    if not api_key:
+        raise RuntimeError("FISH_AUDIO_API_KEY is not configured")
+    model_name = _cloud_env("FISH_AUDIO_MODEL", "s2.1-pro-free") or "s2.1-pro-free"
+    payload = {
+        "text": text,
+        "reference_id": reference_id,
+        "format": "mp3",
+        "normalize": True,
+        "latency": "balanced",
+        "chunk_length": 150,
+        "temperature": 0.35,
+        "top_p": 0.5,
+        "repetition_penalty": 1.1,
+        "prosody": {"speed": 0.98, "volume": 0},
+    }
+    models = [model_name] if model_name == "s2.1-pro-free" else [model_name, "s2.1-pro-free"]
+    client = _fish_client()
+    last_err = ""
+    for m in models:
+        r = client.post(
+            "https://api.fish.audio/v1/tts",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "model": m,
+            },
+            json=payload,
+        )
+        if r.status_code == 200 and r.content:
+            data, sr = sf.read(io.BytesIO(r.content), dtype="float32")
+            amount = float(os.environ.get("ULTRON_FISH_FX", "0"))
+            return fx(data, sr, amount=amount), sr
+        last_err = f"HTTP {r.status_code}: {r.text[:160]}"
+    raise RuntimeError(f"Fish Audio TTS failed ({last_err})")
+
+
+def list_voices() -> list[dict[str, str]]:
+    return list(FISH_VOICES)
+
+
+def active_voice() -> str:
+    """Resolve current voice: desktop.json > ULTRON_VOICE > Fish default (if key set) > Edge."""
+    try:
+        import json
+
+        cfg = get_config_dir() / "desktop.json"
+        if cfg.exists():
+            v = str(json.loads(cfg.read_text(encoding="utf-8")).get("voice") or "").strip()
+            if v:
+                return v
+    except Exception:
+        pass
+    env_v = _cloud_env("ULTRON_VOICE")
+    if env_v:
+        return env_v
+    if i18n.is_arabic_mode() and _cloud_env("FISH_AUDIO_API_KEY"):
+        return DEFAULT_FISH_VOICE
+    return i18n.ARABIC_VOICE if i18n.is_arabic_mode() else "en-US-ChristopherNeural"
+
+
+# Arabic fork: the default voice is Fish Audio Arabic (if key configured) or Edge Arabic.
 VOICE = os.environ.get("ULTRON_VOICE") or (
     i18n.ARABIC_VOICE if i18n.is_arabic_mode() else "en-US-ChristopherNeural"
 )
@@ -88,19 +202,31 @@ def warm() -> None:
 
 
 def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
-    """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS)."""
+    """Text -> (mono float32 audio, sample rate). Uses Fish Audio when selected/configured, else Edge TTS."""
+    chosen = (voice or "").strip() or active_voice()
+    if chosen.startswith("fish:"):
+        ref_id = chosen.split(":", 1)[1].strip()
+        try:
+            return _fish_synth(text, ref_id)
+        except Exception:
+            pass
+
     import edge_tts
     import soundfile as sf
+
+    edge_voice = chosen if chosen and not chosen.startswith("fish:") else (
+        ARABIC_VOICE
+        if i18n.is_arabic(text)
+        else HINDI_VOICE
+        if is_hindi(text)
+        else ARABIC_VOICE if i18n.is_arabic_mode() else "en-US-ChristopherNeural"
+    )
 
     async def grab() -> bytes:
         buf = b""
         async for chunk in edge_tts.Communicate(
             text,
-            ARABIC_VOICE
-            if i18n.is_arabic(text)
-            else HINDI_VOICE
-            if is_hindi(text)
-            else voice or VOICE,
+            ARABIC_VOICE if i18n.is_arabic(text) and not (chosen and not chosen.startswith("fish:")) else edge_voice,
             rate=RATE,
             pitch=PITCH,
         ).stream():
