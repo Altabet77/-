@@ -9,6 +9,7 @@
 
   let pilotOn = false;
   let handsFreeOn = false;
+  let cursorVisible = false;
   let recognition = null;
   let isSpeaking = false;
   let pollTimer = null;
@@ -98,8 +99,37 @@
       const lbl = bh.querySelector('.btn-label');
       if (lbl) lbl.textContent = handsFreeOn ? 'بلا يدين: يعمل' : 'بلا يدين';
     }
+    const bc = document.getElementById('btn-samir-cursor');
+    if (bc) {
+      bc.classList.toggle('active', cursorVisible);
+      bc.style.borderColor = cursorVisible ? '#00d4ff' : '';
+      bc.style.background = cursorVisible ? 'rgba(0,212,255,0.20)' : '';
+      const lbl = bc.querySelector('.btn-label');
+      if (lbl) lbl.textContent = cursorVisible ? 'ماوس سمير: ظاهر' : 'ماوس سمير';
+    }
     const pill = ensurePilotPill();
     pill.style.display = pilotOn ? 'flex' : 'none';
+  }
+
+  async function toggleCursor(force) {
+    const next = typeof force === 'boolean' ? force : !cursorVisible;
+    cursorVisible = next;
+    updateButtons();
+    try {
+      await fetch(`${API_BASE}/api/v1/pilot/cursor/toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ on: next }),
+      });
+      if (next) {
+        toast('تم إظهار ماوس سمير الخاص 🖱️ (مستقل عن ماوسك).');
+        fetch(`${API_BASE}/api/v1/pilot/test-cursor`, { method: 'POST' }).catch(() => {});
+      } else {
+        toast('تم إخفاء ماوس سمير.');
+      }
+    } catch (err) {
+      toast(`تعذّر تحديث ماوس سمير: ${err.message}`);
+    }
   }
 
   async function togglePilot(force) {
@@ -292,6 +322,8 @@
     if (bp) bp.addEventListener('click', () => togglePilot());
     const bh = document.getElementById('btn-handsfree-mode');
     if (bh) bh.addEventListener('click', () => toggleHandsFree());
+    const bc = document.getElementById('btn-samir-cursor');
+    if (bc) bc.addEventListener('click', () => toggleCursor());
     hookChatInput();
     ensurePilotPill();
     updateButtons();
@@ -303,5 +335,5 @@
     init();
   }
 
-  window.SamirPilot = { togglePilot, toggleHandsFree, runPilotTask, stopPilot };
+  window.SamirPilot = { togglePilot, toggleHandsFree, toggleCursor, runPilotTask, stopPilot };
 })();

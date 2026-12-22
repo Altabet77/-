@@ -45,9 +45,18 @@ async def test_cursor():
     from app.tools import pilot_cursor
 
     await asyncio.to_thread(pilot_cursor.demo_glide)
-    if not pilot_mode.STATE["enabled"]:
+    return {"status": "ok", "visible": True}
+
+
+@router.post("/cursor/toggle")
+async def toggle_cursor(req: ToggleRequest):
+    from app.tools import pilot_cursor
+
+    if req.on:
+        pilot_cursor.show(label="سمير • ماوسي الخاص", color="#ff3b2e")
+    else:
         pilot_cursor.hide()
-    return {"status": "ok"}
+    return {"status": "ok", "visible": bool(req.on)}
 
 
 @router.post("/run")

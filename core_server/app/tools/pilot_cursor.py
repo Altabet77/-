@@ -90,8 +90,9 @@ def _screen_size() -> tuple[int, int]:
 def _top_hwnd(tk_root) -> int:
     user32 = ctypes.windll.user32
     wid = int(tk_root.winfo_id())
-    parent = int(user32.GetParent(wid))
-    return parent or wid
+    # GA_ROOT = 2 returns the real top-level HWND for overrideredirect windows on Windows
+    anc = int(user32.GetAncestor(wid, 2))
+    return anc or int(user32.GetParent(wid)) or wid
 
 
 def _configure_hwnd(hwnd: int) -> None:
@@ -235,14 +236,15 @@ def _overlay_loop() -> None:
             gx = max(-_TIP_X, int(x) - _TIP_X)
             gy = max(-_TIP_Y, int(y) - _TIP_Y)
             topmost_tick += 1
-            # Move via direct Win32 SetWindowPos ONLY when position actually changed (or every ~1s to stay topmost)
-            if gx != last_gx or gy != last_gy or topmost_tick >= 60:
+            # Move via direct Win32 SetWindowPos + Tk geometry ONLY when position actually changed
+            if gx != last_gx or gy != last_gy or topmost_tick >= 40:
+                root.geometry(f"+{gx}+{gy}")
                 user32.SetWindowPos(
                     hwnd, _HWND_TOPMOST, gx, gy, 0, 0,
                     _SWP_NOSIZE | _SWP_NOACTIVATE | _SWP_SHOWWINDOW,
                 )
                 last_gx, last_gy = gx, gy
-                if topmost_tick >= 60:
+                if topmost_tick >= 40:
                     topmost_tick = 0
 
             # Update canvas attributes ONLY when changed to eliminate Tk redraw lag
@@ -351,8 +353,8 @@ def glide_mouse(
         _STATE["label"] = label
 
     dist = math.hypot(x - cur_x, y - cur_y)
-    steps = max(12, min(32, int(dist / 30)))
-    duration = max(0.22, min(0.65, dist / 1600.0))
+    steps = max(18, min(42, int(dist / 22)))
+    duration = max(0.35, min(0.85, dist / 1100.0))
     dt = duration / steps
 
     for i in range(1, steps + 1):
