@@ -87,7 +87,7 @@ _SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، �
 أرجع كائن JSON واحد فقط (بدون أي نص خارج JSON):
 {
   "thought": "تحليل قصير للخطوة التالية",
-  "action": "move | click | double_click | right_click | drag | type | press | hotkey | scroll | open | create_folder | rename | copy | paste | move_file | wait | done | fail",
+  "action": "move | click | double_click | right_click | drag | type | press | hotkey | scroll | open | volume_up | volume_down | volume_mute | media_play_pause | media_next | media_prev | create_folder | rename | copy | paste | move_file | wait | done | fail",
   "x": 0,
   "y": 0,
   "to_x": 0,
@@ -116,9 +116,17 @@ _SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، �
 2. **الكتابة في شريط البحث أو شريط العنوان داخل المتصفح:**
    - للكتابة في شريط العنوان بالمتصفح: استخدم `hotkey` بقيمة `"ctrl+l"` ثم `type` بالنص ثم `press` بقيمة `"enter"` (لا تخطئ أبداً!).
    - للكتابة في أي مربع نص واضح على الشاشة: استخدم `type` مع إحداثيات مركز المربع `(x, y)` (حدّد حافتيه على الشبكة واحسب المنتصف الهندسي بالضبط).
-3. **إدارة الملفات والمجلدات:** استخدم `create_folder`، `rename`، `copy`، `paste`، `move_file` مباشرة.
-4. **النقر بالماوس (`click` / `double_click` / `right_click`):** استخدمه للعناصر الكبيرة والواضحة على الشاشة مع قراءة أرقام الشبكة بدقة واختيار **المنتصف الهندسي** للعنصر.
-5. **إنهاء المهمة:** عند إتمام الطلب أرجع `action="done"` مع رد عربي مختصر في `reply`.
+3. **الصوت والفيديو والوسائط (لا تحاول النقر على شريط الصوت الصغير!):**
+   - «نقص / وطي / اخفض / قلل الصوت» أو «نقص صوت الفيديو» → `{"action":"volume_down","amount":5}`
+   - «ارفع / علي / زود الصوت» → `{"action":"volume_up","amount":5}`
+   - «اكتم / شيل الكتم / فك الكتم» → `{"action":"volume_mute"}`
+   - «وقف / شغل / إيقاف مؤقت / كمل الفيديو» → `{"action":"media_play_pause"}`
+   - «الفيديو / المقطع التالي» → `{"action":"media_next"}`
+   - «الفيديو / المقطع السابق» → `{"action":"media_prev"}`
+   - اختصارات YouTube المفيدة عند الحاجة: `press` بـ `k` (تشغيل/إيقاف)، `m` (كتم)، `f` (ملء الشاشة)، `right` (تقديم)، `left` (ترجيع).
+4. **إدارة الملفات والمجلدات:** استخدم `create_folder`، `rename`، `copy`، `paste`، `move_file` مباشرة.
+5. **النقر بالماوس (`click` / `double_click` / `right_click`):** استخدمه للعناصر الكبيرة والواضحة على الشاشة مع قراءة أرقام الشبكة بدقة واختيار **المنتصف الهندسي** للعنصر.
+6. **إنهاء المهمة:** عند إتمام الطلب أرجع `action="done"` مع رد عربي مختصر في `reply`.
 """
 
 
@@ -371,6 +379,72 @@ def _type_unicode(text: str) -> None:
     time.sleep(0.06)
 
 
+def _press_vk(vk: int, times: int = 1, gap: float = 0.04) -> None:
+    """Send a Win32 hardware virtual key (works globally on any keyboard layout or app)."""
+    KEYEVENTF_KEYUP = 0x0002
+    u32 = ctypes.windll.user32
+    for _ in range(max(1, min(25, int(times)))):
+        u32.keybd_event(vk, 0, 0, 0)
+        time.sleep(0.02)
+        u32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+        if times > 1:
+            time.sleep(gap)
+
+
+def _try_fast_command(task: str) -> str | None:
+    """Instant, 100%-accurate execution for common Arabic/English media & Windows tasks."""
+    t = re.sub(r"[\u064B-\u065F\u0670]", "", (task or "").strip())  # strip diacritics
+    low = t.lower()
+
+    # Media / Volume commands (works regardless of which window or browser tab is open!)
+    if re.search(r"(نقص|وطي|اخفض|خفض|قلل|خفف|اقل|أقل|انقص|صغر).*(صوت|الصوت|فيديو|الفيديو)|volume\s*down|lower\s*volume|quieter", low):
+        steps = 8 if re.search(r"(كثير|جدا|جداً|واجد|مره|مرة|قوي)", low) else 5
+        pilot_cursor.pulse(label="خفض الصوت 🔉", color="#00d4ff")
+        _press_vk(0xAE, steps)  # VK_VOLUME_DOWN
+        return "تم خفض الصوت بنجاح."
+    if re.search(r"(ارفع|علي|زود|رفع|اعلى|أعلى|كثر|قوي).*(صوت|الصوت|فيديو|الفيديو)|volume\s*up|louder", low):
+        steps = 8 if re.search(r"(كثير|جدا|جداً|واجد|مره|مرة|قوي)", low) else 5
+        pilot_cursor.pulse(label="رفع الصوت 🔊", color="#2ecc71")
+        _press_vk(0xAF, steps)  # VK_VOLUME_UP
+        return "تم رفع الصوت بنجاح."
+    if re.search(r"(اكتم|كتم|صامت|اسكت\s*الصوت|شيل\s*الكتم|فك\s*الكتم|الغ\s*الكتم|أعد\s*الصوت)|\bmute\b|\bunmute\b", low):
+        pilot_cursor.pulse(label="كتم/تفعيل الصوت 🔇", color="#f5b041")
+        _press_vk(0xAD, 1)  # VK_VOLUME_MUTE
+        return "تم تبديل كتم الصوت."
+    if re.search(r"^(وقف|إيقاف|ايقاف|أوقف|اوقف|شغل|شغّل|كمل|تابع)\s*(ال)?(فيديو|مقطع|اغنية|أغنية|موسيقى|صوت)\.?$|إيقاف مؤقت|\b(pause|play)\b", low):
+        pilot_cursor.pulse(label="تشغيل/إيقاف ⏯", color="#00d4ff")
+        _press_vk(0xB3, 1)  # VK_MEDIA_PLAY_PAUSE
+        return "تم تشغيل/إيقاف الوسائط."
+    if re.search(r"(الفيديو|المقطع|الاغنية|الأغنية)\s*(التالي|اللي\s*بعده|بعده)|^التالي\.?$|next\s*(video|track)", low):
+        pilot_cursor.pulse(label="التالي ⏭", color="#00d4ff")
+        _press_vk(0xB0, 1)  # VK_MEDIA_NEXT_TRACK
+        return "تم الانتقال إلى المقطع التالي."
+    if re.search(r"(الفيديو|المقطع|الاغنية|الأغنية)\s*(السابق|اللي\s*قبله|قبله)|^السابق\.?$|prev(ious)?\s*(video|track)", low):
+        pilot_cursor.pulse(label="السابق ⏮", color="#00d4ff")
+        _press_vk(0xB1, 1)  # VK_MEDIA_PREV_TRACK
+        return "تم الرجوع إلى المقطع السابق."
+    if re.search(r"^(افتح|شغل)\s*(لي\s*)?(ال)?(متصفح|كروم|جوجل\s*كروم|ايدج|إيدج)\.?$", low):
+        pilot_cursor.pulse(label="فتح المتصفح 🌐", color="#2ecc71")
+        _open_target("https://www.google.com")
+        return "تم فتح المتصفح."
+    if re.search(r"^(افتح|شغل)\s*(لي\s*)?(ال)?(يوتيوب|youtube)\.?$", low):
+        pilot_cursor.pulse(label="فتح يوتيوب ▶️", color="#ff3b2e")
+        _open_target("https://www.youtube.com")
+        return "تم فتح يوتيوب."
+    if re.search(r"^(صغر|اخف|أخف)\s*(كل\s*)?(ال)?نوافذ|^(اظهر|أظهر|اعرض)\s*سطح\s*المكتب|show\s*desktop", low):
+        pilot_cursor.pulse(label="سطح المكتب 🖥", color="#00d4ff")
+        u32 = ctypes.windll.user32
+        u32.keybd_event(0x5B, 0, 0, 0)  # VK_LWIN
+        time.sleep(0.02)
+        u32.keybd_event(0x44, 0, 0, 0)  # D
+        time.sleep(0.02)
+        u32.keybd_event(0x44, 0, 2, 0)
+        time.sleep(0.02)
+        u32.keybd_event(0x5B, 0, 2, 0)
+        return "تم إظهار سطح المكتب."
+    return None
+
+
 def _open_target(target: str) -> str:
     t = (target or "").strip()
     low = t.lower()
@@ -479,6 +553,36 @@ def _execute_action(step: Dict[str, Any], real_w: int, real_h: int) -> str:
         pilot_cursor.pulse(label=f"فتح: {target[:18]}", color="#2ecc71")
         return _open_target(target)
 
+    # ── Global Media & Volume Controls (exact, zero pixel guessing) ──────────
+    if action == "volume_down":
+        steps = int(step.get("amount") or 5)
+        steps = 5 if steps <= 0 else min(20, steps)
+        pilot_cursor.pulse(label="خفض الصوت 🔉", color="#00d4ff")
+        _press_vk(0xAE, steps)
+        return f"تم خفض الصوت ({steps} درجات)"
+    if action == "volume_up":
+        steps = int(step.get("amount") or 5)
+        steps = 5 if steps <= 0 else min(20, steps)
+        pilot_cursor.pulse(label="رفع الصوت 🔊", color="#2ecc71")
+        _press_vk(0xAF, steps)
+        return f"تم رفع الصوت ({steps} درجات)"
+    if action == "volume_mute":
+        pilot_cursor.pulse(label="كتم/تفعيل الصوت 🔇", color="#f5b041")
+        _press_vk(0xAD, 1)
+        return "تم تبديل كتم الصوت"
+    if action == "media_play_pause":
+        pilot_cursor.pulse(label="تشغيل/إيقاف ⏯", color="#00d4ff")
+        _press_vk(0xB3, 1)
+        return "تم تشغيل/إيقاف الوسائط"
+    if action == "media_next":
+        pilot_cursor.pulse(label="التالي ⏭", color="#00d4ff")
+        _press_vk(0xB0, 1)
+        return "تم الانتقال للمقطع التالي"
+    if action == "media_prev":
+        pilot_cursor.pulse(label="السابق ⏮", color="#00d4ff")
+        _press_vk(0xB1, 1)
+        return "تم الرجوع للمقطع السابق"
+
     # ── File & Folder Actions ────────────────────────────────────────────────
     if action == "create_folder":
         target = _resolve_path(path_s or name_s or text)
@@ -529,7 +633,7 @@ def _execute_action(step: Dict[str, Any], real_w: int, real_h: int) -> str:
             pilot_cursor.pulse(label="تم اللصق", color="#2ecc71")
             return f"تم اللصق إلى: {dst}"
         pilot_cursor.pulse(label="لصق Ctrl+V", color="#00d4ff")
-        pyautogui.hotkey("ctrl", "v")
+        _send_ctrl_v()
         return "تم تنفيذ اللصق (Ctrl+V)"
     if action == "move_file":
         src = _resolve_path(path_s or text)
@@ -628,50 +732,56 @@ def run_pilot_sync(task: str, max_steps: int = 12) -> Dict[str, Any]:
         return _STOP_EVENT.is_set() or my_gen != _TASK_GEN
 
     try:
-        for step_num in range(1, max_steps + 1):
-            if _cancelled():
-                final_reply = "تم إلغاء المهمة لتنفيذ أمر جديد." if my_gen != _TASK_GEN else "تم إيقاف وضع الطيار."
-                status = "superseded" if my_gen != _TASK_GEN else "stopped"
-                break
-
-            STATE["step"] = step_num
-            STATE["updated_at"] = time.time()
-
-            screen_b64, real_w, real_h = _capture_screen()
-            decision = _call_vision_llm(task, screen_b64, real_w, real_h, history)
-
-            # Re-check after LLM call so a stale reply never overrides a newer command!
-            if _cancelled():
-                final_reply = "تم إلغاء المهمة لتنفيذ أمر جديد." if my_gen != _TASK_GEN else "تم إيقاف وضع الطيار."
-                status = "superseded" if my_gen != _TASK_GEN else "stopped"
-                break
-
-            action = str(decision.get("action") or "").strip().lower()
-            thought = str(decision.get("thought") or "").strip()
-
-            if action == "done":
-                final_reply = str(decision.get("reply") or "تم تنفيذ طلبك بنجاح يا سيدي.")
-                history.append(f"خطوة {step_num}: اكتمل — {final_reply}")
-                pilot_cursor.pulse(label="اكتمل ✓", color="#2ecc71")
-                status = "done"
-                break
-            if action == "fail":
-                final_reply = str(decision.get("reply") or "تعذّر إكمال المهمة.")
-                history.append(f"خطوة {step_num}: تعذّر — {final_reply}")
-                pilot_cursor.pulse(label="تعذّر", color="#ff4b41")
-                status = "error"
-                break
-
-            summary = _execute_action(decision, real_w, real_h)
-            entry = f"خطوة {step_num}: {summary}" + (f" ({thought[:60]})" if thought else "")
-            history.append(entry)
-            STATE["last_action"] = entry
-            STATE["history"] = list(history)
-            STATE["updated_at"] = time.time()
-            time.sleep(0.4)
+        fast_reply = _try_fast_command(task)
+        if fast_reply:
+            history.append(f"خطوة 1: {fast_reply}")
+            final_reply = fast_reply
+            status = "done"
         else:
-            final_reply = "وصلت إلى الحد الأقصى للخطوات. أخبرني إن أردت المتابعة."
-            status = "stopped"
+            for step_num in range(1, max_steps + 1):
+                if _cancelled():
+                    final_reply = "تم إلغاء المهمة لتنفيذ أمر جديد." if my_gen != _TASK_GEN else "تم إيقاف وضع الطيار."
+                    status = "superseded" if my_gen != _TASK_GEN else "stopped"
+                    break
+
+                STATE["step"] = step_num
+                STATE["updated_at"] = time.time()
+
+                screen_b64, real_w, real_h = _capture_screen()
+                decision = _call_vision_llm(task, screen_b64, real_w, real_h, history)
+
+                # Re-check after LLM call so a stale reply never overrides a newer command!
+                if _cancelled():
+                    final_reply = "تم إلغاء المهمة لتنفيذ أمر جديد." if my_gen != _TASK_GEN else "تم إيقاف وضع الطيار."
+                    status = "superseded" if my_gen != _TASK_GEN else "stopped"
+                    break
+
+                action = str(decision.get("action") or "").strip().lower()
+                thought = str(decision.get("thought") or "").strip()
+
+                if action == "done":
+                    final_reply = str(decision.get("reply") or "تم تنفيذ طلبك بنجاح يا سيدي.")
+                    history.append(f"خطوة {step_num}: اكتمل — {final_reply}")
+                    pilot_cursor.pulse(label="اكتمل ✓", color="#2ecc71")
+                    status = "done"
+                    break
+                if action == "fail":
+                    final_reply = str(decision.get("reply") or "تعذّر إكمال المهمة.")
+                    history.append(f"خطوة {step_num}: تعذّر — {final_reply}")
+                    pilot_cursor.pulse(label="تعذّر", color="#ff4b41")
+                    status = "error"
+                    break
+
+                summary = _execute_action(decision, real_w, real_h)
+                entry = f"خطوة {step_num}: {summary}" + (f" ({thought[:60]})" if thought else "")
+                history.append(entry)
+                STATE["last_action"] = entry
+                STATE["history"] = list(history)
+                STATE["updated_at"] = time.time()
+                time.sleep(0.4)
+            else:
+                final_reply = "وصلت إلى الحد الأقصى للخطوات. أخبرني إن أردت المتابعة."
+                status = "stopped"
     except Exception as exc:
         logger.exception("Pilot mode error")
         status = "error"
