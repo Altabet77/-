@@ -70,6 +70,11 @@ _APP_ALIASES: Dict[str, str] = {
     "edge": "msedge",
     "ايدج": "msedge",
     "إيدج": "msedge",
+    "discord": "discord://",
+    "ديسكورد": "discord://",
+    "الديسكورد": "discord://",
+    "الدسكورد": "discord://",
+    "دسكورد": "discord://",
     "browser": "https://www.google.com",
     "المتصفح": "https://www.google.com",
     "متصفح": "https://www.google.com",
@@ -124,9 +129,17 @@ _SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، �
    - «الفيديو / المقطع التالي» → `{"action":"media_next"}`
    - «الفيديو / المقطع السابق» → `{"action":"media_prev"}`
    - اختصارات YouTube المفيدة عند الحاجة: `press` بـ `k` (تشغيل/إيقاف)، `m` (كتم)، `f` (ملء الشاشة)، `right` (تقديم)، `left` (ترجيع).
-4. **إدارة الملفات والمجلدات:** استخدم `create_folder`، `rename`، `copy`، `paste`، `move_file` مباشرة.
-5. **النقر بالماوس (`click` / `double_click` / `right_click`):** استخدمه للعناصر الكبيرة والواضحة على الشاشة مع قراءة أرقام الشبكة بدقة واختيار **المنتصف الهندسي** للعنصر.
-6. **إنهاء المهمة:** عند إتمام الطلب أرجع `action="done"` مع رد عربي مختصر في `reply`.
+4. **معرفة كاملة بـ Discord (ديسكورد) ومصطلحاته بالعربية والإنجليزية:**
+   - المصطلحات: سيرفر (Server)، روم/قناة كتابية أو صوتية (Channel / Voice / Text / فويس / شات)، الخاص/دايركت (DM)، منشن (Mention / @)، ميوت مايك (Mute)، ديفن سماعة (Deafen)، شير سكرين/بث (Screen Share / Go Live)، رتبة/رول (Role)، رياكشن (Reaction)، ثريد (Thread)، بن/تثبيت (Pin)، أدمن/مود (Admin/Mod).
+   - فتح ديسكورد: `{"action":"open","text":"discord"}`
+   - **البحث/الانتقال لسيرفر أو روم أو شخص في ديسكورد:** `hotkey` بـ `"ctrl+k"` (Quick Switcher) ثم `type` باسم السيرفر/الروم/الشخص ثم `press` بـ `"enter"`.
+   - **البحث في رسائل ديسكورد:** `hotkey` بـ `"ctrl+f"` ثم `type` بالكلمة ثم `press` بـ `"enter"`.
+   - **الكتابة والإرسال في شات ديسكورد:** انقر على مربع الكتابة أسفل الشاشة (أو اضغط `tab` إن لزم) ثم `type` بالرسالة ثم `press` بـ `"enter"` للإرسال.
+   - **كتم المايك (ميوت) في ديسكورد:** `hotkey` بـ `"ctrl+shift+m"`.
+   - **كتم السماعة (ديفن) في ديسكورد:** `hotkey` بـ `"ctrl+shift+d"`.
+5. **إدارة الملفات والمجلدات:** استخدم `create_folder`، `rename`، `copy`، `paste`، `move_file` مباشرة.
+6. **النقر بالماوس (`click` / `double_click` / `right_click`):** استخدمه للعناصر الكبيرة والواضحة على الشاشة مع قراءة أرقام الشبكة بدقة واختيار **المنتصف الهندسي** للعنصر.
+7. **إنهاء المهمة:** عند إتمام الطلب أرجع `action="done"` مع رد عربي مختصر في `reply`.
 """
 
 
@@ -391,56 +404,125 @@ def _press_vk(vk: int, times: int = 1, gap: float = 0.04) -> None:
             time.sleep(gap)
 
 
+def _send_hotkey_vk(*vks: int) -> None:
+    """Press and release a hardware hotkey combo (works on Arabic & English keyboard layouts)."""
+    KEYEVENTF_KEYUP = 0x0002
+    u32 = ctypes.windll.user32
+    for vk in vks:
+        u32.keybd_event(vk, 0, 0, 0)
+        time.sleep(0.02)
+    for vk in reversed(vks):
+        u32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+        time.sleep(0.02)
+
+
+def _animate_cursor_to(fx: float, fy: float, label: str, color: str = "#00d4ff") -> None:
+    """Visibly glide Samir's own cursor to a screen fraction (0..1) so the user sees every action."""
+    u32 = ctypes.windll.user32
+    w = int(u32.GetSystemMetrics(0)) or 1360
+    h = int(u32.GetSystemMetrics(1)) or 768
+    pilot_cursor.glide_mouse(int(w * fx), int(h * fy), label=label, color=color)
+    pilot_cursor.pulse(label=label, color=color)
+
+
 def _try_fast_command(task: str) -> str | None:
-    """Instant, 100%-accurate execution for common Arabic/English media & Windows tasks."""
+    """Instant, 100%-accurate execution for common Arabic/English media, Discord & Windows tasks."""
     t = re.sub(r"[\u064B-\u065F\u0670]", "", (task or "").strip())  # strip diacritics
     low = t.lower()
 
-    # Media / Volume commands (works regardless of which window or browser tab is open!)
+    # ── Discord Quick Commands (Arabic & English) ────────────────────────────
+    if re.search(r"^(افتح|شغل)\s*(لي\s*)?(ال)?(ديسكورد|دسكورد|discord)\.?$", low):
+        _animate_cursor_to(0.50, 0.50, "فتح ديسكورد 💬", "#5865F2")
+        _open_target("discord://")
+        return "تم فتح ديسكورد."
+
+    m_dc_send = re.search(
+        r"(?:اكتب|ارسل|أرسل|ابعث)\s+(?:في\s+)?(?:شات\s+)?(?:ال)?(?:ديسكورد|دسكورد|discord|الشات|الروم)\s*[:\-]?\s+(.+)$",
+        t,
+        re.I,
+    ) or re.search(
+        r"(?:ارسل|أرسل|اكتب)\s+(.+?)\s+(?:في\s+)?(?:شات\s+)?(?:ال)?(?:ديسكورد|دسكورد|discord)$",
+        t,
+        re.I,
+    )
+    if m_dc_send:
+        msg = m_dc_send.group(1).strip().strip('"').strip("'")
+        if msg:
+            _animate_cursor_to(0.55, 0.90, "كتابة في ديسكورد ✍️", "#5865F2")
+            pilot_cursor.virtual_click(
+                int((ctypes.windll.user32.GetSystemMetrics(0) or 1360) * 0.55),
+                int((ctypes.windll.user32.GetSystemMetrics(1) or 768) * 0.90),
+                button="left",
+                label="إرسال رسالة",
+            )
+            time.sleep(0.08)
+            _type_unicode(msg)
+            time.sleep(0.05)
+            _press_vk(0x0D, 1)  # VK_RETURN (Enter)
+            return f"تم إرسال رسالتك في ديسكورد: {msg[:50]}"
+
+    m_dc_search = re.search(
+        r"(?:ابحث|دور|روح|انتقل|افتح)\s+(?:في|على|عن)?\s*(?:ال)?(?:ديسكورد|دسكورد|discord)\s+(?:عن|على|ل|في)?\s*(.+)$",
+        t,
+        re.I,
+    )
+    if m_dc_search:
+        query = m_dc_search.group(1).strip().strip('"').strip("'")
+        if query:
+            _animate_cursor_to(0.18, 0.10, "بحث ديسكورد 🔎", "#5865F2")
+            _send_hotkey_vk(0x11, 0x4B)  # Ctrl+K (Discord Quick Switcher)
+            time.sleep(0.25)
+            _type_unicode(query)
+            return f"فتحت البحث السريع في ديسكورد وكتبت: {query}"
+
+    if re.search(r"(ميوت|كتم\s*(ال)?مايك|فك\s*(ال)?ميوت).*(ديسكورد|دسكورد|discord)|(ديسكورد|دسكورد|discord).*(ميوت|كتم\s*(ال)?مايك)", low):
+        _animate_cursor_to(0.12, 0.92, "ميوت ديسكورد 🎤", "#ff4b41")
+        _send_hotkey_vk(0x11, 0x10, 0x4D)  # Ctrl+Shift+M
+        return "تم تبديل كتم المايك (Mute) في ديسكورد."
+
+    if re.search(r"(ديفن|كتم\s*(ال)?سماعة|فك\s*(ال)?ديفن).*(ديسكورد|دسكورد|discord)|(ديسكورد|دسكورد|discord).*(ديفن|كتم\s*(ال)?سماعة)", low):
+        _animate_cursor_to(0.14, 0.92, "ديفن ديسكورد 🎧", "#f5b041")
+        _send_hotkey_vk(0x11, 0x10, 0x44)  # Ctrl+Shift+D
+        return "تم تبديل كتم السماعة (Deafen) في ديسكورد."
+
+    # ── Media / Volume commands (with visible cursor glide) ──────────────────
     if re.search(r"(نقص|وطي|اخفض|خفض|قلل|خفف|اقل|أقل|انقص|صغر).*(صوت|الصوت|فيديو|الفيديو)|volume\s*down|lower\s*volume|quieter", low):
         steps = 8 if re.search(r"(كثير|جدا|جداً|واجد|مره|مرة|قوي)", low) else 5
-        pilot_cursor.pulse(label="خفض الصوت 🔉", color="#00d4ff")
+        _animate_cursor_to(0.88, 0.92, "خفض الصوت 🔉", "#00d4ff")
         _press_vk(0xAE, steps)  # VK_VOLUME_DOWN
         return "تم خفض الصوت بنجاح."
     if re.search(r"(ارفع|علي|زود|رفع|اعلى|أعلى|كثر|قوي).*(صوت|الصوت|فيديو|الفيديو)|volume\s*up|louder", low):
         steps = 8 if re.search(r"(كثير|جدا|جداً|واجد|مره|مرة|قوي)", low) else 5
-        pilot_cursor.pulse(label="رفع الصوت 🔊", color="#2ecc71")
+        _animate_cursor_to(0.92, 0.92, "رفع الصوت 🔊", "#2ecc71")
         _press_vk(0xAF, steps)  # VK_VOLUME_UP
         return "تم رفع الصوت بنجاح."
     if re.search(r"(اكتم|كتم|صامت|اسكت\s*الصوت|شيل\s*الكتم|فك\s*الكتم|الغ\s*الكتم|أعد\s*الصوت)|\bmute\b|\bunmute\b", low):
-        pilot_cursor.pulse(label="كتم/تفعيل الصوت 🔇", color="#f5b041")
+        _animate_cursor_to(0.86, 0.92, "كتم الصوت 🔇", "#f5b041")
         _press_vk(0xAD, 1)  # VK_VOLUME_MUTE
         return "تم تبديل كتم الصوت."
     if re.search(r"^(وقف|إيقاف|ايقاف|أوقف|اوقف|شغل|شغّل|كمل|تابع)\s*(ال)?(فيديو|مقطع|اغنية|أغنية|موسيقى|صوت)\.?$|إيقاف مؤقت|\b(pause|play)\b", low):
-        pilot_cursor.pulse(label="تشغيل/إيقاف ⏯", color="#00d4ff")
+        _animate_cursor_to(0.50, 0.50, "تشغيل/إيقاف ⏯", "#00d4ff")
         _press_vk(0xB3, 1)  # VK_MEDIA_PLAY_PAUSE
         return "تم تشغيل/إيقاف الوسائط."
     if re.search(r"(الفيديو|المقطع|الاغنية|الأغنية)\s*(التالي|اللي\s*بعده|بعده)|^التالي\.?$|next\s*(video|track)", low):
-        pilot_cursor.pulse(label="التالي ⏭", color="#00d4ff")
+        _animate_cursor_to(0.60, 0.50, "التالي ⏭", "#00d4ff")
         _press_vk(0xB0, 1)  # VK_MEDIA_NEXT_TRACK
         return "تم الانتقال إلى المقطع التالي."
     if re.search(r"(الفيديو|المقطع|الاغنية|الأغنية)\s*(السابق|اللي\s*قبله|قبله)|^السابق\.?$|prev(ious)?\s*(video|track)", low):
-        pilot_cursor.pulse(label="السابق ⏮", color="#00d4ff")
+        _animate_cursor_to(0.40, 0.50, "السابق ⏮", "#00d4ff")
         _press_vk(0xB1, 1)  # VK_MEDIA_PREV_TRACK
         return "تم الرجوع إلى المقطع السابق."
     if re.search(r"^(افتح|شغل)\s*(لي\s*)?(ال)?(متصفح|كروم|جوجل\s*كروم|ايدج|إيدج)\.?$", low):
-        pilot_cursor.pulse(label="فتح المتصفح 🌐", color="#2ecc71")
+        _animate_cursor_to(0.50, 0.45, "فتح المتصفح 🌐", "#2ecc71")
         _open_target("https://www.google.com")
         return "تم فتح المتصفح."
     if re.search(r"^(افتح|شغل)\s*(لي\s*)?(ال)?(يوتيوب|youtube)\.?$", low):
-        pilot_cursor.pulse(label="فتح يوتيوب ▶️", color="#ff3b2e")
+        _animate_cursor_to(0.50, 0.45, "فتح يوتيوب ▶️", "#ff3b2e")
         _open_target("https://www.youtube.com")
         return "تم فتح يوتيوب."
     if re.search(r"^(صغر|اخف|أخف)\s*(كل\s*)?(ال)?نوافذ|^(اظهر|أظهر|اعرض)\s*سطح\s*المكتب|show\s*desktop", low):
-        pilot_cursor.pulse(label="سطح المكتب 🖥", color="#00d4ff")
-        u32 = ctypes.windll.user32
-        u32.keybd_event(0x5B, 0, 0, 0)  # VK_LWIN
-        time.sleep(0.02)
-        u32.keybd_event(0x44, 0, 0, 0)  # D
-        time.sleep(0.02)
-        u32.keybd_event(0x44, 0, 2, 0)
-        time.sleep(0.02)
-        u32.keybd_event(0x5B, 0, 2, 0)
+        _animate_cursor_to(0.98, 0.98, "سطح المكتب 🖥", "#00d4ff")
+        _send_hotkey_vk(0x5B, 0x44)  # Win+D
         return "تم إظهار سطح المكتب."
     return None
 
