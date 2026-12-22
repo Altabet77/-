@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "samir": {
+      "command": "d:\\سمير\\core_server\\.venv\\Scripts\\python.exe",
+      "args": [
+        "d:\\سمير\\samir_mcp_server.py"
+      ],
+      "description": "Samir Windows Assistant & Strategic Execution Engine"
+    }
+  }
+}

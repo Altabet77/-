@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#020712"/>
+      <stop offset="50%" stop-color="#091b3a"/>
+      <stop offset="100%" stop-color="#002b49"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00e5ff"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <circle cx="512" cy="512" r="320" fill="none" stroke="url(#accent)" stroke-width="4" opacity="0.3"/>
+  <circle cx="512" cy="512" r="260" fill="none" stroke="#00e5ff" stroke-width="2" opacity="0.5"/>
+  <text x="512" y="490" font-family="Tajawal, sans-serif" font-size="38" font-weight="bold" fill="#00e5ff" text-anchor="middle">🎨 رسم سمير الذكي</text>
+  <text x="512" y="550" font-family="Tajawal, sans-serif" font-size="26" fill="#f8fafc" text-anchor="middle">بنت عاري</text>
+  <text x="512" y="600" font-family="Tajawal, sans-serif" font-size="18" fill="#94a3b8" text-anchor="middle">مجاني بالكامل وبدون قيود</text>
+</svg>

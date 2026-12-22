@@ -1,0 +1,588 @@
+"""Pilot Mode (وضع الطيار) for Samir AI — visible Pilot cursor + full Windows & file control + Esc×2 safety stop."""
+
+from __future__ import annotations
+
+import base64
+import ctypes
+import io
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import webbrowser
+from pathlib import Path
+from typing import Any, Dict, List
+
+import httpx
+from PIL import ImageGrab
+
+from app.core.config import settings
+from app.tools import pilot_cursor
+from app.tools.base_tool import tool_registry
+
+logger = logging.getLogger("samir.tools.pilot_mode")
+
+_LOCK = threading.Lock()
+_STOP_EVENT = threading.Event()
+
+STATE: Dict[str, Any] = {
+    "enabled": False,
+    "handsfree": False,
+    "running": False,
+    "task": "",
+    "step": 0,
+    "max_steps": 12,
+    "last_action": "",
+    "last_reply": "",
+    "history": [],
+    "updated_at": 0.0,
+}
+
+_APP_ALIASES: Dict[str, str] = {
+    "calculator": "calc.exe",
+    "الآلة الحاسبة": "calc.exe",
+    "حاسبة": "calc.exe",
+    "notepad": "notepad.exe",
+    "المفكرة": "notepad.exe",
+    "مفكرة": "notepad.exe",
+    "paint": "mspaint.exe",
+    "الرسام": "mspaint.exe",
+    "explorer": "explorer.exe",
+    "المستكشف": "explorer.exe",
+    "ملفات": "explorer.exe",
+    "cmd": "cmd.exe",
+    "terminal": "wt.exe",
+    "powershell": "powershell.exe",
+    "task manager": "taskmgr.exe",
+    "إدارة المهام": "taskmgr.exe",
+    "settings": "ms-settings:",
+    "الإعدادات": "ms-settings:",
+    "chrome": "chrome",
+    "edge": "msedge",
+    "youtube": "https://www.youtube.com",
+    "يوتيوب": "https://www.youtube.com",
+    "google": "https://www.google.com",
+    "جوجل": "https://www.google.com",
+    "desktop": str(Path.home() / "Desktop"),
+    "سطح المكتب": str(Path.home() / "Desktop"),
+}
+
+_SYSTEM_PROMPT = """أنت «سمير — وضع الطيار (Pilot Mode)»، تمتلك مؤشر ماوس خاصاً يظهر على شاشة المستخدم وتتحكم بجهاز Windows وملفاته ومجلداته بدقة وأمان.
+في كل خطوة ستصلك صورة للشاشة الحالية مع أبعادها الحقيقية (عرض × ارتفاع) وهدف المستخدم وما فعلته سابقاً.
+
+أرجع كائن JSON واحد فقط (بدون أي نص خارج JSON):
+{
+  "thought": "تحليل قصير لما تراه وما ستفعله الآن",
+  "action": "move | click | double_click | right_click | drag | type | press | hotkey | scroll | open | create_folder | rename | copy | paste | move_file | wait | done | fail",
+  "x": 0,
+  "y": 0,
+  "to_x": 0,
+  "to_y": 0,
+  "path": "",
+  "dest": "",
+  "name": "",
+  "text": "",
+  "keys": "",
+  "amount": -500,
+  "reply": "رد عربي قصير وطبيعي للمستخدم (فقط عند done أو fail)"
+}
+
+الأدوات المتاحة لك:
+- الماوس والكيبورد:
+  - move (x, y): تحريك مؤشر سمير المرئي إلى الإحداثيات
+  - click / double_click / right_click (x, y): نقر / نقر مزدوج / نقر يمين
+  - drag (x, y, to_x, to_y): سحب وإفلات بالماوس
+  - type (text, اختياري x, y): كتابة نص عربي أو إنجليزي عبر الحافظة
+  - press (keys): مفتاح واحد مثل enter, tab, escape, backspace, delete, f2
+  - hotkey (keys): اختصار مثل ctrl+c, ctrl+v, ctrl+x, ctrl+a, ctrl+shift+n, alt+tab, win+d
+  - scroll (amount): تمرير
+- الملفات والمجلدات (مباشرة ودقيقة جداً):
+  - create_folder (path أو name): إنشاء مجلد جديد (يمكنك كتابة "Desktop/اسم المجلد" أو مسار كامل)
+  - rename (path, name): إعادة تسمية ملف أو مجلد
+  - copy (path, dest إن وجد): نسخ ملف/مجلد إلى الحافظة أو مباشرة إلى المسار dest
+  - paste (dest): لصق آخر ملف/مجلد تم نسخه إلى المجلد dest (أو عبر Ctrl+V إن لم يُحدد dest)
+  - move_file (path, dest): نقل ملف/مجلد
+- أخرى:
+  - open (text): فتح برنامج أو مجلد أو موقع
+  - wait (amount ms): انتظار
+  - done (reply): عند إتمام المهمة
+  - fail (reply): عند تعذّر التنفيذ
+
+استخدم create_folder / rename / copy / paste / move_file متى ما كانت المهمة تتعلق بملفات أو مجلدات لأنها أسرع وأدق، واستخدم الماوس المرئي (move/click/drag) للتحكم بالبرامج والنوافذ!
+"""
+
+
+def _resolve_path(raw: str) -> Path:
+    s = (raw or "").strip().strip('"').strip("'")
+    if not s:
+        return Path.home() / "Desktop"
+    low = s.lower()
+    # Friendly Arabic/English desktop aliases
+    for prefix, base in [
+        ("سطح المكتب/", Path.home() / "Desktop"),
+        ("سطح المكتب\\", Path.home() / "Desktop"),
+        ("desktop/", Path.home() / "Desktop"),
+        ("desktop\\", Path.home() / "Desktop"),
+        ("documents/", Path.home() / "Documents"),
+        ("المستندات/", Path.home() / "Documents"),
+        ("downloads/", Path.home() / "Downloads"),
+        ("التنزيلات/", Path.home() / "Downloads"),
+    ]:
+        if low.startswith(prefix):
+            return base / s[len(prefix):]
+    if low in ("desktop", "سطح المكتب"):
+        return Path.home() / "Desktop"
+    if low in ("documents", "المستندات"):
+        return Path.home() / "Documents"
+    if low in ("downloads", "التنزيلات"):
+        return Path.home() / "Downloads"
+    p = Path(s).expanduser()
+    if not p.is_absolute():
+        return Path.home() / "Desktop" / p
+    return p
+
+
+def _esc_watcher() -> None:
+    """Emergency stop: pressing Esc twice quickly cancels the running Pilot task."""
+    VK_ESCAPE = 0x1B
+    user32 = ctypes.windll.user32
+    last_press = 0.0
+    was_down = False
+    while STATE["running"] and not _STOP_EVENT.is_set():
+        down = bool(user32.GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+        if down and not was_down:
+            now = time.time()
+            if now - last_press < 0.8:
+                logger.info("Pilot mode stopped via double Esc.")
+                _STOP_EVENT.set()
+                return
+            last_press = now
+        was_down = down
+        time.sleep(0.05)
+
+
+def _capture_screen() -> tuple[str, int, int]:
+    """Capture screen -> (base64 JPEG of resized image, real_width, real_height)."""
+    img = ImageGrab.grab()
+    real_w, real_h = img.size
+    max_w = 1280
+    if real_w > max_w:
+        scale = max_w / real_w
+        img = img.resize((max_w, int(real_h * scale)))
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", quality=72)
+    return base64.b64encode(buf.getvalue()).decode("utf-8"), real_w, real_h
+
+
+def _extract_json(raw: str) -> Dict[str, Any]:
+    text = (raw or "").strip()
+    m = re.search(r"\{[\s\S]*\}", text)
+    if not m:
+        raise ValueError(f"لم يُرجع النموذج JSON صالح: {text[:160]}")
+    return json.loads(m.group(0))
+
+
+def _call_vision_llm(
+    task: str,
+    screen_b64: str,
+    real_w: int,
+    real_h: int,
+    history: List[str],
+) -> Dict[str, Any]:
+    hist_txt = "\n".join(f"- {h}" for h in history[-8:]) if history else "(لا توجد خطوات سابقة)"
+    user_msg = (
+        f"هدف المستخدم: {task}\n"
+        f"أبعاد الشاشة الحقيقية: {real_w}×{real_h} بكسل.\n"
+        f"الخطوات السابقة:\n{hist_txt}\n"
+        "اختر الخطوة التالية وأرجع JSON فقط."
+    )
+
+    gemini_key = (settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY") or "").strip()
+    if gemini_key:
+        model = (settings.GEMINI_MODEL or "gemini-3.5-flash-lite").strip()
+        url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": user_msg},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/jpeg;base64,{screen_b64}"},
+                        },
+                    ],
+                },
+            ],
+            "temperature": 0.1,
+            "max_tokens": 350,
+        }
+        try:
+            r = httpx.post(
+                url,
+                headers={"Authorization": f"Bearer {gemini_key}"},
+                json=payload,
+                timeout=30.0,
+            )
+            r.raise_for_status()
+            content = r.json()["choices"][0]["message"]["content"]
+            return _extract_json(content)
+        except Exception as exc:
+            logger.warning("Pilot Gemini call failed (%s); trying Groq fallback", exc)
+
+    groq_key = (settings.GROQ_API_KEY or os.environ.get("GROQ_API_KEY") or "").strip()
+    if groq_key:
+        payload = {
+            "model": "qwen/qwen3.8-27b",
+            "messages": [
+                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "user", "content": user_msg},
+            ],
+            "temperature": 0.1,
+            "max_tokens": 300,
+            "reasoning_effort": "none",
+        }
+        r = httpx.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {groq_key}"},
+            json=payload,
+            timeout=20.0,
+        )
+        r.raise_for_status()
+        content = r.json()["choices"][0]["message"]["content"]
+        return _extract_json(content)
+
+    raise RuntimeError("لا يوجد مفتاح GEMINI_API_KEY أو GROQ_API_KEY صالح لوضع الطيار.")
+
+
+def _type_unicode(text: str) -> None:
+    import pyautogui
+
+    escaped = text.replace("'", "''")
+    subprocess.run(
+        ["powershell", "-NoProfile", "-Command", f"Set-Clipboard -Value '{escaped}'"],
+        check=True,
+        creationflags=0x08000000,
+    )
+    time.sleep(0.08)
+    pyautogui.hotkey("ctrl", "v")
+
+
+def _open_target(target: str) -> str:
+    t = (target or "").strip()
+    low = t.lower()
+    mapped = _APP_ALIASES.get(low) or _APP_ALIASES.get(t)
+    dest = mapped or t
+    if dest.startswith(("http://", "https://")):
+        webbrowser.open(dest)
+        return f"فتح الموقع: {dest}"
+    try:
+        os.startfile(dest)  # type: ignore[attr-defined]
+        return f"فتح: {dest}"
+    except Exception:
+        subprocess.Popen(["cmd", "/c", "start", "", dest], creationflags=0x08000000)
+        return f"تشغيل: {dest}"
+
+
+_COPIED_PATH: Path | None = None
+
+
+def _execute_action(step: Dict[str, Any], real_w: int, real_h: int) -> str:
+    global _COPIED_PATH
+    import pyautogui
+
+    pyautogui.FAILSAFE = False
+    action = str(step.get("action") or "").strip().lower()
+    x = step.get("x")
+    y = step.get("y")
+    to_x = step.get("to_x")
+    to_y = step.get("to_y")
+    path_s = str(step.get("path") or "")
+    dest_s = str(step.get("dest") or "")
+    name_s = str(step.get("name") or "")
+    text = str(step.get("text") or "")
+    keys = str(step.get("keys") or "").strip().lower()
+    amount = int(step.get("amount") or -500)
+
+    def _clamp(px: Any, py: Any) -> tuple[int, int]:
+        ix = max(2, min(real_w - 2, int(px or 0)))
+        iy = max(2, min(real_h - 2, int(py or 0)))
+        return ix, iy
+
+    if action == "move":
+        cx, cy = _clamp(x, y)
+        pilot_cursor.glide_mouse(cx, cy, label="سمير • تحريك")
+        return f"تحريك الماوس إلى ({cx}, {cy})"
+    if action == "click":
+        cx, cy = _clamp(x, y)
+        pilot_cursor.glide_mouse(cx, cy, label="سمير • نقر")
+        pilot_cursor.pulse(label="نقر", color="#ff4b41")
+        pyautogui.click(cx, cy)
+        return f"نقر ({cx}, {cy})"
+    if action == "double_click":
+        cx, cy = _clamp(x, y)
+        pilot_cursor.glide_mouse(cx, cy, label="سمير • نقر مزدوج")
+        pilot_cursor.pulse(label="نقر مزدوج", color="#ff4b41")
+        pyautogui.doubleClick(cx, cy)
+        return f"نقر مزدوج ({cx}, {cy})"
+    if action == "right_click":
+        cx, cy = _clamp(x, y)
+        pilot_cursor.glide_mouse(cx, cy, label="سمير • قائمة")
+        pilot_cursor.pulse(label="نقر يمين", color="#f5b041")
+        pyautogui.rightClick(cx, cy)
+        return f"نقر يمين ({cx}, {cy})"
+    if action == "drag":
+        sx, sy = _clamp(x, y)
+        ex, ey = _clamp(to_x, to_y)
+        pilot_cursor.glide_mouse(sx, sy, label="سمير • سحب", color="#f5b041")
+        pyautogui.mouseDown(sx, sy)
+        pilot_cursor.glide_mouse(ex, ey, label="سمير • إفلات", color="#2ecc71")
+        pyautogui.mouseUp(ex, ey)
+        return f"سحب من ({sx}, {sy}) إلى ({ex}, {ey})"
+    if action == "type":
+        if x is not None and y is not None and (int(x) > 0 or int(y) > 0):
+            cx, cy = _clamp(x, y)
+            pilot_cursor.glide_mouse(cx, cy, label="سمير • كتابة")
+            pilot_cursor.pulse(label="كتابة", color="#00d4ff")
+            pyautogui.click(cx, cy)
+            time.sleep(0.1)
+        else:
+            pilot_cursor.show(label="سمير • كتابة", color="#00d4ff")
+        _type_unicode(text)
+        return f"كتابة: {text[:40]}"
+    if action == "press":
+        k = keys or text.lower() or "enter"
+        pilot_cursor.pulse(label=f"مفتاح: {k}", color="#00d4ff")
+        pyautogui.press(k)
+        return f"ضغط: {k}"
+    if action == "hotkey":
+        parts = [p.strip() for p in re.split(r"[+\s]+", keys or text.lower()) if p.strip()]
+        if parts:
+            pilot_cursor.pulse(label="+".join(parts), color="#00d4ff")
+            pyautogui.hotkey(*parts)
+        return f"اختصار: {'+'.join(parts)}"
+    if action == "scroll":
+        pilot_cursor.show(label="سمير • تمرير", color="#00d4ff")
+        pyautogui.scroll(amount)
+        return f"تمرير ({amount})"
+    if action == "open":
+        pilot_cursor.show(label=f"فتح: {(text or keys)[:18]}", color="#2ecc71")
+        return _open_target(text or keys)
+
+    # ── File & Folder Actions ────────────────────────────────────────────────
+    if action == "create_folder":
+        target = _resolve_path(path_s or name_s or text)
+        target.mkdir(parents=True, exist_ok=True)
+        pilot_cursor.pulse(label=f"مجلد: {target.name}", color="#2ecc71")
+        return f"تم إنشاء المجلد: {target}"
+    if action == "rename":
+        src = _resolve_path(path_s or text)
+        new_name = (name_s or dest_s).strip()
+        if not src.exists():
+            return f"تعذّر العثور على: {src}"
+        dst = src.parent / new_name
+        src.rename(dst)
+        pilot_cursor.pulse(label=f"تسمية: {new_name}", color="#2ecc71")
+        return f"تمت إعادة التسمية إلى: {dst}"
+    if action == "copy":
+        src = _resolve_path(path_s or text)
+        if not src.exists():
+            return f"تعذّر العثور على: {src}"
+        _COPIED_PATH = src
+        if dest_s.strip():
+            dst_base = _resolve_path(dest_s)
+            dst = dst_base / src.name if dst_base.is_dir() else dst_base
+            if src.is_dir():
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            else:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+            pilot_cursor.pulse(label="تم النسخ", color="#2ecc71")
+            return f"تم النسخ إلى: {dst}"
+        # Copy file path reference to Windows clipboard as well
+        escaped = str(src).replace("'", "''")
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", f"Set-Clipboard -Path '{escaped}'"],
+            creationflags=0x08000000,
+        )
+        pilot_cursor.pulse(label="تم النسخ للحافظة", color="#2ecc71")
+        return f"تم نسخ {src.name} إلى الحافظة"
+    if action == "paste":
+        if dest_s.strip() and _COPIED_PATH and _COPIED_PATH.exists():
+            dst_dir = _resolve_path(dest_s)
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            dst = dst_dir / _COPIED_PATH.name
+            if _COPIED_PATH.is_dir():
+                shutil.copytree(_COPIED_PATH, dst, dirs_exist_ok=True)
+            else:
+                shutil.copy2(_COPIED_PATH, dst)
+            pilot_cursor.pulse(label="تم اللصق", color="#2ecc71")
+            return f"تم اللصق إلى: {dst}"
+        pilot_cursor.pulse(label="لصق Ctrl+V", color="#00d4ff")
+        pyautogui.hotkey("ctrl", "v")
+        return "تم تنفيذ اللصق (Ctrl+V)"
+    if action == "move_file":
+        src = _resolve_path(path_s or text)
+        dst = _resolve_path(dest_s)
+        if not src.exists():
+            return f"تعذّر العثور على: {src}"
+        if dst.is_dir():
+            dst = dst / src.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dst))
+        pilot_cursor.pulse(label="تم النقل", color="#2ecc71")
+        return f"تم نقل {src.name} إلى: {dst}"
+    if action == "wait":
+        ms = min(max(int(amount or 1000), 200), 5000)
+        time.sleep(ms / 1000.0)
+        return f"انتظار {ms}ms"
+    return f"إجراء غير معروف: {action}"
+
+
+def stop_pilot() -> Dict[str, Any]:
+    _STOP_EVENT.set()
+    STATE["running"] = False
+    STATE["last_action"] = "تم الإيقاف بطلب المستخدم."
+    STATE["updated_at"] = time.time()
+    pilot_cursor.hide()
+    return {"status": "stopped", "state": get_status()}
+
+
+def set_enabled(on: bool) -> Dict[str, Any]:
+    STATE["enabled"] = bool(on)
+    STATE["updated_at"] = time.time()
+    if on:
+        pilot_cursor.show(label="سمير • وضع الطيار", color="#00d4ff")
+    else:
+        _STOP_EVENT.set()
+        pilot_cursor.hide()
+    return get_status()
+
+
+def set_handsfree(on: bool) -> Dict[str, Any]:
+    STATE["handsfree"] = bool(on)
+    STATE["updated_at"] = time.time()
+    return get_status()
+
+
+def get_status() -> Dict[str, Any]:
+    return dict(STATE)
+
+
+def run_pilot_sync(task: str, max_steps: int = 12) -> Dict[str, Any]:
+    """Execute an autonomous Pilot task with visible floating cursor & full file permissions."""
+    if not _LOCK.acquire(blocking=False):
+        return {
+            "status": "busy",
+            "reply": "وضع الطيار يعمل على مهمة أخرى الآن. اضغط Esc مرتين لإيقافها أولاً.",
+            "history": list(STATE["history"]),
+        }
+
+    _STOP_EVENT.clear()
+    pilot_cursor.show(label="سمير • جاري التفكير", color="#00d4ff")
+    STATE.update(
+        {
+            "running": True,
+            "task": task,
+            "step": 0,
+            "max_steps": max_steps,
+            "last_action": "بدء وضع الطيار...",
+            "last_reply": "",
+            "history": [],
+            "updated_at": time.time(),
+        }
+    )
+    threading.Thread(target=_esc_watcher, daemon=True).start()
+
+    history: List[str] = []
+    final_reply = "تم إنهاء مهمة وضع الطيار."
+    status = "done"
+
+    try:
+        for step_num in range(1, max_steps + 1):
+            if _STOP_EVENT.is_set():
+                final_reply = "تم إيقاف وضع الطيار."
+                status = "stopped"
+                break
+
+            STATE["step"] = step_num
+            STATE["updated_at"] = time.time()
+
+            screen_b64, real_w, real_h = _capture_screen()
+            decision = _call_vision_llm(task, screen_b64, real_w, real_h, history)
+            action = str(decision.get("action") or "").strip().lower()
+            thought = str(decision.get("thought") or "").strip()
+
+            if action == "done":
+                final_reply = str(decision.get("reply") or "تم تنفيذ طلبك بنجاح يا سيدي.")
+                history.append(f"خطوة {step_num}: اكتمل — {final_reply}")
+                pilot_cursor.pulse(label="اكتمل ✓", color="#2ecc71")
+                status = "done"
+                break
+            if action == "fail":
+                final_reply = str(decision.get("reply") or "تعذّر إكمال المهمة.")
+                history.append(f"خطوة {step_num}: تعذّر — {final_reply}")
+                pilot_cursor.pulse(label="تعذّر", color="#ff4b41")
+                status = "error"
+                break
+
+            if _STOP_EVENT.is_set():
+                final_reply = "تم إيقاف وضع الطيار."
+                status = "stopped"
+                break
+
+            summary = _execute_action(decision, real_w, real_h)
+            entry = f"خطوة {step_num}: {summary}" + (f" ({thought[:60]})" if thought else "")
+            history.append(entry)
+            STATE["last_action"] = entry
+            STATE["history"] = list(history)
+            STATE["updated_at"] = time.time()
+            time.sleep(0.5)
+        else:
+            final_reply = "وصلت إلى الحد الأقصى للخطوات. أخبرني إن أردت المتابعة."
+            status = "stopped"
+    except Exception as exc:
+        logger.exception("Pilot mode error")
+        status = "error"
+        final_reply = f"حدث خطأ في وضع الطيار: {exc}"
+    finally:
+        _STOP_EVENT.set()
+        STATE["running"] = False
+        STATE["last_reply"] = final_reply
+        STATE["history"] = list(history)
+        STATE["updated_at"] = time.time()
+        if not STATE["enabled"]:
+            pilot_cursor.hide()
+        else:
+            pilot_cursor.show(label="سمير • جاهز", color="#00d4ff")
+        _LOCK.release()
+
+    return {"status": status, "reply": final_reply, "history": history}
+
+
+async def tool_run_pilot_task(task: str, max_steps: int = 12) -> Dict[str, Any]:
+    """تنفيذ مهمة مستقلة على جهاز الكمبيوتر عبر وضع الطيار (مؤشر مرئي خاص + إنشاء مجلدات + تسمية + نسخ ولصق + ماوس وكيبورد)."""
+    import asyncio
+
+    return await asyncio.to_thread(run_pilot_sync, task, int(max_steps or 12))
+
+
+tool_registry.register_tool(
+    name="run_pilot_task",
+    description="تنفيذ مهمة كاملة على جهاز Windows تلقائياً عبر وضع الطيار (Pilot Mode) مع مؤشر ماوس مرئي خاص بسمير وصلاحيات إنشاء مجلدات، إعادة التسمية، النسخ، اللصق، السحب، النقل، والكتابة بالعربية والإنجليزية.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "task": {"type": "string", "description": "وصف المهمة المطلوب تنفيذها على الكمبيوتر"},
+            "max_steps": {"type": "integer", "description": "الحد الأقصى للخطوات (افتراضي 12)", "default": 12},
+        },
+        "required": ["task"],
+    },
+    handler=tool_run_pilot_task,
+)

@@ -1,0 +1,23 @@
+# Exclude local Windows virtualenvs, databases, caches, and binaries from Cloud Docker builds
+.venv/
+**/.venv/
+node_modules/
+**/__pycache__/
+**/*.pyc
+*.exe
+*.apk
+*.zip
+*.log
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+core_server/.env
+core_server/data/
+data/
+android_app/
+electron_app/
+browser_extension/
+Samir_Clean_Distribution/
+scratch/
