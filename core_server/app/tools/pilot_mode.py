@@ -226,24 +226,75 @@ def _draw_coord_grid(img, real_w: int, real_h: int):
 
 
 def _capture_screen() -> tuple[str, int, int]:
-    """Capture screen -> (base64 JPEG with real-pixel grid, real_width, real_height)."""
+    """Capture ENTIRE virtual screen (all monitors) -> (base64 JPEG with real-pixel grid, real_w, real_h)."""
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
     except Exception:
         pass
-    img = ImageGrab.grab()
+    try:
+        img = ImageGrab.grab(all_screens=True)
+    except Exception:
+        img = ImageGrab.grab()
     u32 = ctypes.windll.user32
-    real_w = int(u32.GetSystemMetrics(0)) or img.size[0]
-    real_h = int(u32.GetSystemMetrics(1)) or img.size[1]
-    max_w = 1600
+    real_w = int(u32.GetSystemMetrics(78)) or int(u32.GetSystemMetrics(0)) or img.size[0]
+    real_h = int(u32.GetSystemMetrics(79)) or int(u32.GetSystemMetrics(1)) or img.size[1]
+    max_w = 1920
     if img.size[0] > max_w:
         scale = max_w / img.size[0]
         img = img.resize((max_w, int(img.size[1] * scale)))
-    # Draw crisp real-pixel coordinate grid so Gemini clicks the EXACT center of icons/buttons
     gridded = _draw_coord_grid(img, real_w, real_h)
     buf = io.BytesIO()
-    gridded.save(buf, format="JPEG", quality=82)
+    gridded.save(buf, format="JPEG", quality=85)
     return base64.b64encode(buf.getvalue()).decode("utf-8"), real_w, real_h
+
+
+def _describe_screen(question: str) -> str:
+    """Capture the full screen without grid overlay and answer in natural Arabic."""
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        pass
+    try:
+        img = ImageGrab.grab(all_screens=True)
+    except Exception:
+        img = ImageGrab.grab()
+    max_w = 1920
+    if img.size[0] > max_w:
+        scale = max_w / img.size[0]
+        img = img.resize((max_w, int(img.size[1] * scale)))
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", quality=85)
+    b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+
+    gemini_key = (settings.GEMINI_API_KEY or os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not gemini_key:
+        return "لا يوجد مفتاح Gemini لتحليل الشاشة."
+    model = (settings.GEMINI_MODEL or "gemini-3.5-flash-lite").strip()
+    r = httpx.post(
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        headers={"Authorization": f"Bearer {gemini_key}"},
+        json={
+            "model": model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "أنت سمير، ترى شاشة المستخدم بالكامل. أجب بالعربية الفصحى المبسطة بشكل واضح ومختصر (جملتين إلى أربع جمل) عمّا يظهر على الشاشة بالكامل.",
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": question or "ماذا يظهر على الشاشة الآن؟"},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                    ],
+                },
+            ],
+            "temperature": 0.2,
+            "max_tokens": 350,
+        },
+        timeout=30.0,
+    )
+    r.raise_for_status()
+    return (r.json()["choices"][0]["message"]["content"] or "").strip()
 
 
 def _extract_json(raw: str) -> Dict[str, Any]:
@@ -524,6 +575,9 @@ def _try_fast_command(task: str) -> str | None:
         _animate_cursor_to(0.98, 0.98, "سطح المكتب 🖥", "#00d4ff")
         _send_hotkey_vk(0x5B, 0x44)  # Win+D
         return "تم إظهار سطح المكتب."
+    if re.search(r"(ايش|إيش|شو|ما|ماذا|وين|اقرأ|اقرا|اشرح|صف|شوف|انظر).*(شاشة|الشاشة|قدامي|الظاهر)|(what'?s|read|describe|see).*(screen)", low):
+        _animate_cursor_to(0.50, 0.50, "قراءة الشاشة 👁", "#00d4ff")
+        return _describe_screen(t)
     return None
 
 

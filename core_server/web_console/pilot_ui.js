@@ -254,7 +254,8 @@
       }
 
       toast(`🎙️ سمعت: ${transcript}`);
-      if (pilotOn) {
+      const isScreenQuery = /(ايش|إيش|شو|ما|ماذا|وين|اقرأ|اقرا|اشرح|صف|شوف|انظر).*(شاشة|الشاشة|قدامي|الظاهر)|(what'?s|read|describe|see).*(screen)/i.test(transcript);
+      if (pilotOn || isScreenQuery) {
         await runPilotTask(transcript);
       } else {
         const input = document.getElementById('chat-input') || document.getElementById('message-input');
