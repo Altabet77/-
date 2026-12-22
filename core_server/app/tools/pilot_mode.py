@@ -28,6 +28,8 @@ logger = logging.getLogger("samir.tools.pilot_mode")
 
 _LOCK = threading.Lock()
 _STOP_EVENT = threading.Event()
+_GEN_LOCK = threading.Lock()
+_TASK_GEN = 0
 
 STATE: Dict[str, Any] = {
     "enabled": False,
@@ -460,23 +462,39 @@ def get_status() -> Dict[str, Any]:
 
 
 def run_pilot_sync(task: str, max_steps: int = 12) -> Dict[str, Any]:
-    """Execute an autonomous Pilot task with visible floating cursor & full file permissions."""
-    if not _LOCK.acquire(blocking=False):
+    """Execute an autonomous Pilot task; a NEW command always preempts the running one."""
+    global _TASK_GEN
+
+    # Claim the newest generation immediately and cancel any older running task.
+    with _GEN_LOCK:
+        _TASK_GEN += 1
+        my_gen = _TASK_GEN
+        _STOP_EVENT.set()
+
+    # Wait briefly for the previous cancelled step to unwind and release _LOCK.
+    acquired = _LOCK.acquire(timeout=2.0)
+    if not acquired:
         return {
             "status": "busy",
-            "reply": "وضع الطيار يعمل على مهمة أخرى الآن. اضغط Esc مرتين لإيقافها أولاً.",
+            "reply": "جاري إيقاف المهمة السابقة لتنفيذ أمرك الجديد، حاول مجدداً بعد لحظة.",
             "history": list(STATE["history"]),
         }
 
-    _STOP_EVENT.clear()
-    pilot_cursor.show(label="سمير • جاري التفكير", color="#00d4ff")
+    # If an even newer command arrived while we waited, yield immediately to it.
+    with _GEN_LOCK:
+        if my_gen != _TASK_GEN:
+            _LOCK.release()
+            return {"status": "superseded", "reply": "", "history": []}
+        _STOP_EVENT.clear()
+
+    pilot_cursor.show(label="سمير • أمر جديد", color="#00d4ff")
     STATE.update(
         {
             "running": True,
             "task": task,
             "step": 0,
             "max_steps": max_steps,
-            "last_action": "بدء وضع الطيار...",
+            "last_action": f"بدء الأمر: {task[:40]}",
             "last_reply": "",
             "history": [],
             "updated_at": time.time(),
@@ -488,11 +506,14 @@ def run_pilot_sync(task: str, max_steps: int = 12) -> Dict[str, Any]:
     final_reply = "تم إنهاء مهمة وضع الطيار."
     status = "done"
 
+    def _cancelled() -> bool:
+        return _STOP_EVENT.is_set() or my_gen != _TASK_GEN
+
     try:
         for step_num in range(1, max_steps + 1):
-            if _STOP_EVENT.is_set():
-                final_reply = "تم إيقاف وضع الطيار."
-                status = "stopped"
+            if _cancelled():
+                final_reply = "تم إلغاء المهمة لتنفيذ أمر جديد." if my_gen != _TASK_GEN else "تم إيقاف وضع الطيار."
+                status = "superseded" if my_gen != _TASK_GEN else "stopped"
                 break
 
             STATE["step"] = step_num
@@ -500,6 +521,13 @@ def run_pilot_sync(task: str, max_steps: int = 12) -> Dict[str, Any]:
 
             screen_b64, real_w, real_h = _capture_screen()
             decision = _call_vision_llm(task, screen_b64, real_w, real_h, history)
+
+            # Re-check after LLM call so a stale reply never overrides a newer command!
+            if _cancelled():
+                final_reply = "تم إلغاء المهمة لتنفيذ أمر جديد." if my_gen != _TASK_GEN else "تم إيقاف وضع الطيار."
+                status = "superseded" if my_gen != _TASK_GEN else "stopped"
+                break
+
             action = str(decision.get("action") or "").strip().lower()
             thought = str(decision.get("thought") or "").strip()
 
@@ -516,18 +544,13 @@ def run_pilot_sync(task: str, max_steps: int = 12) -> Dict[str, Any]:
                 status = "error"
                 break
 
-            if _STOP_EVENT.is_set():
-                final_reply = "تم إيقاف وضع الطيار."
-                status = "stopped"
-                break
-
             summary = _execute_action(decision, real_w, real_h)
             entry = f"خطوة {step_num}: {summary}" + (f" ({thought[:60]})" if thought else "")
             history.append(entry)
             STATE["last_action"] = entry
             STATE["history"] = list(history)
             STATE["updated_at"] = time.time()
-            time.sleep(0.5)
+            time.sleep(0.4)
         else:
             final_reply = "وصلت إلى الحد الأقصى للخطوات. أخبرني إن أردت المتابعة."
             status = "stopped"
@@ -536,15 +559,17 @@ def run_pilot_sync(task: str, max_steps: int = 12) -> Dict[str, Any]:
         status = "error"
         final_reply = f"حدث خطأ في وضع الطيار: {exc}"
     finally:
-        _STOP_EVENT.set()
-        STATE["running"] = False
-        STATE["last_reply"] = final_reply
-        STATE["history"] = list(history)
-        STATE["updated_at"] = time.time()
-        if not STATE["enabled"]:
-            pilot_cursor.hide()
-        else:
-            pilot_cursor.show(label="سمير • جاهز", color="#00d4ff")
+        with _GEN_LOCK:
+            if my_gen == _TASK_GEN:
+                _STOP_EVENT.set()
+                STATE["running"] = False
+                STATE["last_reply"] = final_reply
+                STATE["history"] = list(history)
+                STATE["updated_at"] = time.time()
+                if not STATE["enabled"]:
+                    pilot_cursor.hide()
+                else:
+                    pilot_cursor.show(label="سمير • جاهز", color="#00d4ff")
         _LOCK.release()
 
     return {"status": status, "reply": final_reply, "history": history}

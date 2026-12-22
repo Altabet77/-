@@ -160,25 +160,43 @@
     toast('تم إرسال أمر إيقاف وضع الطيار.');
   }
 
+  let currentPilotAbort = null;
+  let currentPilotSeq = 0;
+
   async function runPilotTask(task) {
     const clean = (task || '').trim();
     if (!clean) return;
+    // New command always takes priority: abort previous pending request immediately.
+    currentPilotSeq += 1;
+    const mySeq = currentPilotSeq;
+    if (currentPilotAbort) {
+      try { currentPilotAbort.abort(); } catch {}
+    }
+    const ctrl = new AbortController();
+    currentPilotAbort = ctrl;
+
     const textEl = document.getElementById('samir-pilot-pill-text');
-    if (textEl) textEl.textContent = `جاري التنفيذ: ${clean.slice(0, 42)}...`;
+    if (textEl) textEl.textContent = `أمر جديد: ${clean.slice(0, 42)}...`;
     startPolling();
     try {
       const res = await fetch(`${API_BASE}/api/v1/pilot/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task: clean, max_steps: 10 }),
+        body: JSON.stringify({ task: clean, max_steps: 12 }),
+        signal: ctrl.signal,
       });
       const data = await res.json();
+      if (mySeq !== currentPilotSeq || data.status === 'superseded') return;
       const reply = data.reply || 'تم تنفيذ المهمة.';
       if (textEl) textEl.textContent = reply.slice(0, 60);
       toast(`✈️ ${reply}`);
       await speakArabic(reply);
     } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (mySeq !== currentPilotSeq) return;
       toast(`تعذّر تشغيل وضع الطيار: ${err.message}`);
+    } finally {
+      if (mySeq === currentPilotSeq) currentPilotAbort = null;
     }
   }
 
