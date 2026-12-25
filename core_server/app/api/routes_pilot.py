@@ -53,7 +53,8 @@ async def toggle_cursor(req: ToggleRequest):
     from app.tools import pilot_cursor
 
     if req.on:
-        pilot_cursor.show(label="سمير • ماوسي الخاص", color="#ff3b2e")
+        pilot_cursor.show(label="Freefall • سمير", color="#00d4ff")
+        pilot_cursor.pulse(label="Freefall • نشط", color="#00d4ff")
     else:
         pilot_cursor.hide()
     return {"status": "ok", "visible": bool(req.on)}
@@ -85,18 +86,21 @@ class InstantCommandRequest(BaseModel):
 
 @router.post("/freefall/instant")
 async def run_freefall_instant(req: InstantCommandRequest):
-    from app.tools import freefall_engine
+    from app.tools import freefall_engine, pilot_cursor
 
     matched = freefall_engine.match_instant_command(req.command)
     if not matched:
         return {"matched": False, "executed": False, "message": "لم يطابق أمراً فورياً — أرسله للمساعد الذكي."}
     backend = freefall_engine.get_backend()
     action = matched["action"]
+    pilot_cursor.show(label=f"Freefall • {req.command[:14]}", color="#00d4ff")
+    pilot_cursor.pulse(label=req.command[:16], color="#00d4ff")
     if action == "scroll":
         await asyncio.to_thread(backend.scroll, matched.get("dy", -3))
     elif action == "press":
         await asyncio.to_thread(backend.press_combo, matched["keys"])
     elif action == "click":
         cx, cy = backend.cursor_pos()
+        pilot_cursor.glide_mouse(cx, cy, label="Freefall • نقر", color="#00d4ff")
         await asyncio.to_thread(backend.click, cx, cy, matched.get("button", "left"), matched.get("double", False), False)
     return {"matched": True, "executed": True, "plan": matched}

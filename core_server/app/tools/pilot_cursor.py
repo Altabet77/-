@@ -106,6 +106,9 @@ def _configure_hwnd(hwnd: int) -> None:
             _GWL_EXSTYLE,
             style | _WS_EX_LAYERED | _WS_EX_TRANSPARENT | _WS_EX_TOOLWINDOW | _WS_EX_NOACTIVATE,
         )
+        # Explicitly apply LWA_COLORKEY (0x01) for #010203 (BGR: 0x00030201) so Windows 10/11
+        # never leaves the layered window at alpha=0 after SetWindowLongW/deiconify.
+        user32.SetLayeredWindowAttributes(hwnd, 0x00030201, 255, 0x01)
         user32.SetWindowPos(
             hwnd,
             _HWND_TOPMOST,
@@ -147,16 +150,16 @@ def _overlay_loop() -> None:
     )
     canvas.pack()
 
-    # Outer glowing halo + click pulse ring centered at tip (_TIP_X, _TIP_Y)
+    # Outer glowing Freefall halo + click pulse ring centered at tip (_TIP_X, _TIP_Y)
     halo = canvas.create_oval(
-        _TIP_X - 15, _TIP_Y - 15, _TIP_X + 15, _TIP_Y + 15, outline="#ff3b2e", width=2
+        _TIP_X - 16, _TIP_Y - 16, _TIP_X + 16, _TIP_Y + 16, outline="#00d4ff", width=2
     )
     ring = canvas.create_oval(
-        _TIP_X - 18, _TIP_Y - 18, _TIP_X + 18, _TIP_Y + 18,
-        outline="#ff3b2e", width=3, state="hidden",
+        _TIP_X - 20, _TIP_Y - 20, _TIP_X + 20, _TIP_Y + 20,
+        outline="#00d4ff", width=3, state="hidden",
     )
 
-    # Bold high-contrast arrow whose tip sits exactly at (_TIP_X, _TIP_Y)
+    # Sleek high-contrast Freefall companion arrow whose tip sits exactly at (_TIP_X, _TIP_Y)
     arrow = canvas.create_polygon(
         _TIP_X, _TIP_Y,
         _TIP_X, _TIP_Y + 34,
@@ -165,17 +168,17 @@ def _overlay_loop() -> None:
         _TIP_X + 23, _TIP_Y + 37,
         _TIP_X + 15, _TIP_Y + 22,
         _TIP_X + 27, _TIP_Y + 22,
-        fill="#ff3b2e", outline="#ffffff", width=2,
+        fill="#00d4ff", outline="#ffffff", width=2,
     )
 
     # Floating label pill next to the arrow
     pill = canvas.create_rectangle(
         _TIP_X + 30, _TIP_Y + 6, _WIN_W - 6, _TIP_Y + 36,
-        fill="#11131b", outline="#ff3b2e", width=2,
+        fill="#0b1220", outline="#00d4ff", width=2,
     )
     txt = canvas.create_text(
         (_TIP_X + 30 + _WIN_W - 6) // 2, _TIP_Y + 21,
-        text="سمير • Pilot", fill="#ffffff", font=("Segoe UI", 10, "bold"),
+        text="Freefall • سمير", fill="#ffffff", font=("Segoe UI", 10, "bold"),
     )
 
     root.update_idletasks()
@@ -426,15 +429,15 @@ def freefall_status() -> dict:
 
 
 def demo_glide() -> None:
-    """Visible demo of Samir's own cursor — the user's real mouse never moves at all."""
+    """Visible demo of Samir's Freefall companion cursor — the user's real mouse never moves."""
     w, h = _screen_size()
     cx, cy = w // 2, h // 2
-    show("سمير • ماوسي الخاص", "#ff3b2e")
-    glide_mouse(cx - 240, cy - 110, label="سمير • يتحرك", color="#ff3b2e")
-    pulse("نقر افتراضي", "#00d4ff")
-    time.sleep(0.3)
-    glide_mouse(cx + 240, cy - 60, label="سمير • مستقل", color="#00d4ff")
-    time.sleep(0.25)
+    show("Freefall • سمير", "#00d4ff")
+    glide_mouse(cx - 240, cy - 110, label="Freefall • يتحرك", color="#00d4ff")
+    pulse("نقر SendInput", "#38bdf8")
+    time.sleep(0.35)
+    glide_mouse(cx + 240, cy - 60, label="Freefall • مستقل", color="#6366f1")
+    time.sleep(0.28)
     glide_mouse(cx, cy + 120, label="جاهز ✓", color="#2ecc71")
     pulse("جاهز ✓", "#2ecc71")
-    time.sleep(0.5)
+    time.sleep(0.55)
