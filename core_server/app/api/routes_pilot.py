@@ -104,3 +104,51 @@ async def run_freefall_instant(req: InstantCommandRequest):
         pilot_cursor.glide_mouse(cx, cy, label="Freefall • نقر", color="#00d4ff")
         await asyncio.to_thread(backend.click, cx, cy, matched.get("button", "left"), matched.get("double", False), False)
     return {"matched": True, "executed": True, "plan": matched}
+
+
+@router.get("/freefall/app-status")
+async def get_freefall_app_status():
+    from app.tools import freefall_app_bridge
+
+    return freefall_app_bridge.get_app_status()
+
+
+class FreefallBrainRequest(BaseModel):
+    provider: str = Field(default="fake:demo", max_length=120)
+    port: int = Field(default=8765, ge=1024, le=65535)
+
+
+@router.post("/freefall/app-start")
+async def start_freefall_app_brain(req: FreefallBrainRequest):
+    from app.tools import freefall_app_bridge
+
+    return await asyncio.to_thread(freefall_app_bridge.start_brain, req.provider, "127.0.0.1", req.port)
+
+
+@router.post("/freefall/app-stop")
+async def stop_freefall_app_brain():
+    from app.tools import freefall_app_bridge
+
+    return await asyncio.to_thread(freefall_app_bridge.stop_brain)
+
+
+class FreefallTaskRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=800)
+    mode: str = Field(default="dry-run")
+    private_app: str = Field(default="")
+    fake: bool = Field(default=False)
+    seconds: int = Field(default=30, ge=5, le=180)
+
+
+@router.post("/freefall/app-run")
+async def run_freefall_app_task(req: FreefallTaskRequest):
+    from app.tools import freefall_app_bridge
+
+    return await asyncio.to_thread(
+        freefall_app_bridge.run_task,
+        req.text,
+        req.mode,
+        req.private_app.strip() or None,
+        req.fake,
+        req.seconds,
+    )
