@@ -281,17 +281,6 @@ def _overlay_loop() -> None:
         logger.error("Pilot cursor mainloop exited: %s", exc)
 
 
-def ensure_started() -> None:
-    global _THREAD
-    if _THREAD is None or not _THREAD.is_alive():
-        _READY.clear()
-        _THREAD = threading.Thread(
-            target=_overlay_loop, name="samir-pilot-cursor", daemon=True
-        )
-        _THREAD.start()
-        _READY.wait(timeout=2.5)
-
-
 def _color_to_drop_state(color: str, label: str = "") -> str:
     low = (label or "").lower()
     if "استماع" in low or "listen" in low:
@@ -307,28 +296,18 @@ def _color_to_drop_state(color: str, label: str = "") -> str:
     return "working"
 
 
-def show(label: str = "سمير • وضع الطيار", color: str = "#ff3b2e") -> None:
-    """Show Samir's OWN virtual cursor (prefers native Rust Freefall Drop when built)."""
-    if freefall_drop_bridge.is_available():
-        if freefall_drop_bridge.show(_color_to_drop_state(color, label)):
-            return
-    ensure_started()
-    w, h = _screen_size()
-    with _LOCK:
-        if not _STATE["visible"]:
-            # Start near center-right if first show (independent of user's pointer)
-            if _STATE["x"] <= 10 or _STATE["x"] >= w - 10:
-                _STATE["x"] = _STATE["target_x"] = float(w * 0.55)
-            if _STATE["y"] <= 10 or _STATE["y"] >= h - 10:
-                _STATE["y"] = _STATE["target_y"] = float(h * 0.45)
-        _STATE["visible"] = True
-        _STATE["label"] = label
-        _STATE["color"] = color
+def ensure_started() -> None:
+    """Old Tkinter cursor overlay disabled: ONLY the native Rust Freefall Drop is used."""
+    freefall_drop_bridge.ensure_started()
+
+
+def show(label: str = "Freefall Drop", color: str = "#ff6233") -> None:
+    """Show ONLY the native Rust Freefall Drop companion."""
+    freefall_drop_bridge.show(_color_to_drop_state(color, label))
 
 
 def hide() -> None:
-    if freefall_drop_bridge.is_available():
-        freefall_drop_bridge.hide()
+    freefall_drop_bridge.hide()
     with _LOCK:
         _STATE["visible"] = False
 
@@ -337,72 +316,27 @@ def move_to(
     x: float,
     y: float,
     label: str = "",
-    color: str = "#ff3b2e",
+    color: str = "#ff6233",
     wait_s: float = 0.05,
 ) -> None:
-    if freefall_drop_bridge.is_available():
-        if freefall_drop_bridge.fly(x, y, _color_to_drop_state(color, label)):
-            if wait_s > 0:
-                time.sleep(wait_s)
-            return
-    ensure_started()
-    with _LOCK:
-        _STATE["visible"] = True
-        _STATE["target_x"] = float(x)
-        _STATE["target_y"] = float(y)
-        _STATE["color"] = color
-        if label:
-            _STATE["label"] = label
+    freefall_drop_bridge.fly(x, y, _color_to_drop_state(color, label))
     if wait_s > 0:
         time.sleep(wait_s)
 
 
-def pulse(label: str = "", color: str = "#00d4ff") -> None:
-    if freefall_drop_bridge.is_available():
-        if freefall_drop_bridge.set_state(_color_to_drop_state(color, label)):
-            return
-    ensure_started()
-    with _LOCK:
-        _STATE["visible"] = True
-        _STATE["pulse"] = 1.0
-        _STATE["color"] = color
-        if label:
-            _STATE["label"] = label
+def pulse(label: str = "", color: str = "#ff6233") -> None:
+    freefall_drop_bridge.set_state(_color_to_drop_state(color, label))
 
 
 def glide_mouse(
     x: int,
     y: int,
-    label: str = "سمير • يتحرك",
-    color: str = "#ff3b2e",
+    label: str = "Freefall • يتحرك",
+    color: str = "#ff6233",
 ) -> None:
-    """Visibly glide ONLY Samir's own companion (native Rust Freefall Drop preferred)."""
-    if freefall_drop_bridge.is_available():
-        if freefall_drop_bridge.fly(x, y, _color_to_drop_state(color, label)):
-            time.sleep(0.28)
-            return
-    ensure_started()
-    with _LOCK:
-        cur_x, cur_y = float(_STATE["x"]), float(_STATE["y"])
-        _STATE["visible"] = True
-        _STATE["color"] = color
-        _STATE["label"] = label
-
-    dist = math.hypot(x - cur_x, y - cur_y)
-    steps = max(8, min(16, int(dist / 65)))
-    duration = max(0.12, min(0.28, dist / 2800.0))
-    dt = duration / steps
-
-    for i in range(1, steps + 1):
-        t = i / steps
-        e = 1.0 - (1.0 - t) ** 3
-        nx = cur_x + (x - cur_x) * e
-        ny = cur_y + (y - cur_y) * e
-        with _LOCK:
-            _STATE["visible"] = True
-            _STATE["x"], _STATE["y"] = nx, ny
-            _STATE["target_x"], _STATE["target_y"] = nx, ny
-        time.sleep(dt)
+    """Visibly glide ONLY the native Rust Freefall Drop companion."""
+    freefall_drop_bridge.fly(x, y, _color_to_drop_state(color, label))
+    time.sleep(0.28)
 
 
 def _send_mouse_event(flags: int) -> None:
