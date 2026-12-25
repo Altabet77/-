@@ -1,144 +1,159 @@
-/* ═════════════════════════════════════════════════════════════════════════════
-   Samir Photoshop Pilot Mode (وضع الرسام) — UI Panel & Voice Triggers
-   ═════════════════════════════════════════════════════════════════════════════ */
+/* Samir Photoshop Pilot Mode — Floating HUD Controller (Cinematic Anime Multi-Layer) */
 (function () {
-  'use strict';
+  const STYLE_OPTIONS = [
+    { value: "auto", label: "تلقائي ذكي (حسب الوصف)" },
+    { value: "anime_cinematic", label: "أنمي سينمائي متكامل" },
+    { value: "shinkai", label: "ماكوتو شينكاي (سماء وإضاءة حالمة)" },
+    { value: "ufotable", label: "يوفوتيبل (أكشن وتأثيرات نارية)" },
+    { value: "mappa", label: "مابا (قتال سينمائي داكن - جوجوتسو)" },
+    { value: "ghibli", label: "استوديو غيبلي (لوحة مائية دافئة)" },
+    { value: "cyberpunk_anime", label: "سايبربانك نيون (إيدج رانرز)" },
+    { value: "dark_seinen", label: "سينين داكن (بيرسيرك / فينلاند)" },
+    { value: "retro_90s", label: "أنمي التسعينات الكلاسيكي (VHS)" },
+    { value: "manga_ink", label: "حبر مانغا احترافي (أبيض وأسود)" }
+  ];
 
-  const API_BASE = window.location.origin;
-  let open = false;
+  const ASPECT_OPTIONS = [
+    { value: "auto", label: "تلقائي" },
+    { value: "16:9", label: "سينمائي 16:9" },
+    { value: "3:4", label: "بوستر طولي" },
+    { value: "1:1", label: "مربع استوديو" }
+  ];
+
   let pollTimer = null;
 
-  function toast(msg) {
-    if (typeof window.showToast === 'function') window.showToast(msg);
-  }
-
   function ensurePanel() {
-    let el = document.getElementById('samir-ps-panel');
-    if (el) return el;
-    el = document.createElement('div');
-    el.id = 'samir-ps-panel';
-    el.style.cssText = [
-      'position:fixed', 'bottom:86px', 'left:20px', 'z-index:10000',
-      'width:350px', 'max-width:92vw', 'display:none', 'flex-direction:column', 'gap:8px',
-      'padding:12px 14px', 'border-radius:14px', 'direction:rtl',
-      'background:rgba(12,18,30,0.95)', 'border:1px solid rgba(49,168,255,0.65)',
-      'color:#f1f5f9', 'font-size:13px', 'box-shadow:0 12px 32px rgba(0,0,0,0.55)',
-      'backdrop-filter:blur(12px)',
-    ].join(';');
-    el.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <div style="display:flex;align-items:center;gap:7px;font-weight:700;">
-          <span style="width:9px;height:9px;border-radius:50%;background:#31A8FF;box-shadow:0 0 8px #31A8FF;"></span>
-          <span>وضع الرسام — Photoshop Pilot</span>
-        </div>
-        <button id="ps-close-btn" type="button" style="border:none;background:transparent;color:#94a3b8;font-size:15px;cursor:pointer;">✕</button>
+    if (document.getElementById("samir-ps-panel")) return;
+    const panel = document.createElement("div");
+    panel.id = "samir-ps-panel";
+    panel.dir = "rtl";
+    panel.style.cssText = [
+      "position:fixed", "bottom:88px", "left:20px", "width:360px", "max-width:calc(100vw - 32px)",
+      "background:rgba(14,18,30,0.97)", "border:1px solid rgba(99,102,241,0.45)",
+      "border-radius:16px", "padding:14px", "color:#f1f5f9", "z-index:9999",
+      "box-shadow:0 18px 48px rgba(0,0,0,0.6)", "display:none",
+      "font-family:system-ui,-apple-system,'Segoe UI',sans-serif", "font-size:13px"
+    ].join(";");
+
+    const styleOptsHtml = STYLE_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join("");
+    const aspectOptsHtml = ASPECT_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join("");
+
+    panel.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="font-weight:700;color:#c7d2fe;">🎨 استوديو Photoshop الأنمي السينمائي</div>
+        <button id="ps-close-btn" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:16px;">✕</button>
       </div>
-      <div id="ps-status-line" style="color:#93c5fd;font-size:12px;">جاهز للرسم داخل Adobe Photoshop.</div>
-      <div id="ps-timing-line" style="color:#cbd5e1;font-size:11px;">المنقضي: 0s | المتبقي التقديري: —</div>
-      <div id="ps-steps-line" style="color:#86efac;font-size:11px;">الطبقات المكتملة: 0</div>
-      <div style="display:flex;gap:6px;">
-        <input id="ps-prompt-input" type="text" placeholder="مثال: ارسم شخصية كرتونية بخلفية زرقاء..." style="flex:1;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff;padding:7px 9px;font-size:12px;" />
-        <button id="ps-start-btn" type="button" style="border:none;border-radius:8px;padding:7px 12px;background:#31A8FF;color:#06121e;font-weight:700;cursor:pointer;">ارسم</button>
+      <div id="ps-status-text" style="color:#cbd5e1;margin-bottom:6px;line-height:1.45;">الحالة: جاهز للرسم السينمائي</div>
+      <div style="background:#1e293b;border-radius:8px;height:8px;overflow:hidden;margin-bottom:8px;">
+        <div id="ps-progress-bar" style="width:0%;height:100%;background:linear-gradient(90deg,#6366f1,#ec4899);transition:width .35s;"></div>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button id="ps-pause-btn" type="button" style="flex:1;border:none;border-radius:8px;padding:5px 8px;background:#334155;color:#fff;font-size:11px;cursor:pointer;">إيقاف مؤقت</button>
-        <button id="ps-resume-btn" type="button" style="flex:1;border:none;border-radius:8px;padding:5px 8px;background:#166534;color:#fff;font-size:11px;cursor:pointer;">استكمال</button>
-        <button id="ps-undo-btn" type="button" style="flex:1;border:none;border-radius:8px;padding:5px 8px;background:#475569;color:#fff;font-size:11px;cursor:pointer;">تراجع</button>
-        <button id="ps-cancel-btn" type="button" style="flex:1;border:none;border-radius:8px;padding:5px 8px;background:#d93025;color:#fff;font-size:11px;cursor:pointer;">إلغاء</button>
+      <div id="ps-layers-list" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;"></div>
+      <div id="ps-preview-wrap" style="display:none;margin-bottom:8px;border-radius:10px;overflow:hidden;border:1px solid #334155;">
+        <img id="ps-preview-img" alt="Photoshop Preview" style="width:100%;display:block;max-height:165px;object-fit:cover;" />
+      </div>
+      <input id="ps-prompt-input" placeholder="مثال: ايتادوري يوجي في معركة ليلية مطرية..." style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid #334155;background:#090d16;color:#f8fafc;margin-bottom:6px;" />
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <select id="ps-style-select" style="flex:2;padding:7px;border-radius:8px;border:1px solid #334155;background:#090d16;color:#e2e8f0;font-size:12px;">${styleOptsHtml}</select>
+        <select id="ps-aspect-select" style="flex:1;padding:7px;border-radius:8px;border:1px solid #334155;background:#090d16;color:#e2e8f0;font-size:12px;">${aspectOptsHtml}</select>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <button id="ps-start-btn" style="flex:1;padding:8px 10px;border-radius:8px;border:none;background:linear-gradient(90deg,#4f46e5,#db2777);color:#fff;cursor:pointer;font-weight:700;">✨ ارسم في Photoshop</button>
+        <button id="ps-pause-btn" style="padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fde047;cursor:pointer;">⏸</button>
+        <button id="ps-resume-btn" style="padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#86efac;cursor:pointer;">▶</button>
+        <button id="ps-undo-btn" style="padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#93c5fd;cursor:pointer;">↩</button>
+        <button id="ps-cancel-btn" style="padding:7px 10px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#fca5a5;cursor:pointer;">⏹</button>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;">
+        <button class="ps-quick-cmd" data-cmd="زيد التوهج" style="padding:4px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#cbd5e1;cursor:pointer;font-size:11px;">✨ زيد التوهج</button>
+        <button class="ps-quick-cmd" data-cmd="وضح الخطوط" style="padding:4px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#cbd5e1;cursor:pointer;font-size:11px;">🖋 وضح الحبر</button>
+        <button class="ps-quick-cmd" data-cmd="شيل الإطار السينمائي" style="padding:4px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#cbd5e1;cursor:pointer;font-size:11px;">🎞 شيل الإطار</button>
+        <button class="ps-quick-cmd" data-cmd="غيّر الخلفية أزرق" style="padding:4px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#cbd5e1;cursor:pointer;font-size:11px;">🎨 خلفية زرقاء</button>
       </div>
     `;
-    document.body.appendChild(el);
+    document.body.appendChild(panel);
 
-    el.querySelector('#ps-close-btn').addEventListener('click', () => togglePanel(false));
-    el.querySelector('#ps-start-btn').addEventListener('click', () => {
-      const inp = el.querySelector('#ps-prompt-input');
-      const v = (inp.value || '').trim();
-      if (v) { inp.value = ''; sendCommand(v); }
-    });
-    el.querySelector('#ps-prompt-input').addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        const v = (ev.target.value || '').trim();
-        if (v) { ev.target.value = ''; sendCommand(v); }
-      }
-    });
-    el.querySelector('#ps-pause-btn').addEventListener('click', () => post('/api/v1/photoshop/pause'));
-    el.querySelector('#ps-resume-btn').addEventListener('click', () => post('/api/v1/photoshop/resume'));
-    el.querySelector('#ps-undo-btn').addEventListener('click', () => post('/api/v1/photoshop/undo'));
-    el.querySelector('#ps-cancel-btn').addEventListener('click', () => post('/api/v1/photoshop/cancel'));
-    return el;
-  }
-
-  async function post(path, body) {
-    try {
-      const res = await fetch(`${API_BASE}${path}`, {
-        method: 'POST',
-        headers: body ? { 'Content-Type': 'application/json' } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
+    document.getElementById("ps-close-btn").onclick = () => {
+      panel.style.display = "none";
+    };
+    document.getElementById("ps-start-btn").onclick = async () => {
+      const prompt = document.getElementById("ps-prompt-input").value.trim();
+      const style = document.getElementById("ps-style-select").value;
+      const aspect = document.getElementById("ps-aspect-select").value;
+      if (!prompt) return;
+      await fetch("/api/v1/photoshop/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, style, aspect })
       });
-      const data = await res.json();
-      if (data.reply) toast(`🎨 ${data.reply}`);
       refreshStatus();
-      return data;
-    } catch (e) {
-      toast(`تعذّر الاتصال بوضع الرسام: ${e.message}`);
-    }
+    };
+    document.getElementById("ps-pause-btn").onclick = () => fetch("/api/v1/photoshop/pause", { method: "POST" }).then(refreshStatus);
+    document.getElementById("ps-resume-btn").onclick = () => fetch("/api/v1/photoshop/resume", { method: "POST" }).then(refreshStatus);
+    document.getElementById("ps-undo-btn").onclick = () => fetch("/api/v1/photoshop/undo", { method: "POST" }).then(refreshStatus);
+    document.getElementById("ps-cancel-btn").onclick = () => fetch("/api/v1/photoshop/cancel", { method: "POST" }).then(refreshStatus);
+
+    panel.querySelectorAll(".ps-quick-cmd").forEach(btn => {
+      btn.onclick = () => sendCommand(btn.getAttribute("data-cmd"));
+    });
   }
 
-  async function sendCommand(command) {
-    startPolling();
-    return post('/api/v1/photoshop/command', { command });
+  async function sendCommand(cmd) {
+    await fetch("/api/v1/photoshop/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ command: cmd })
+    });
+    refreshStatus();
   }
 
   async function refreshStatus() {
+    ensurePanel();
     try {
-      const res = await fetch(`${API_BASE}/api/v1/photoshop/status`);
+      const res = await fetch("/api/v1/photoshop/status");
       const st = await res.json();
-      const sLine = document.getElementById('ps-status-line');
-      const tLine = document.getElementById('ps-timing-line');
-      const cLine = document.getElementById('ps-steps-line');
-      if (sLine) sLine.textContent = st.current_step || 'جاهز للرسم داخل Adobe Photoshop.';
-      if (tLine) {
-        const rem = st.estimated_remaining_s != null ? `${st.estimated_remaining_s}s` : '—';
-        tLine.textContent = `المنقضي: ${st.elapsed_s || 0}s | المتبقي التقديري: ${rem}`;
-      }
-      if (cLine) {
-        const done = (st.completed_steps || []).length;
-        cLine.textContent = `الطبقات المكتملة: ${done}${st.total_steps ? ` / ${st.total_steps}` : ''}`;
-      }
-    } catch {}
-  }
+      const txt = document.getElementById("ps-status-text");
+      const bar = document.getElementById("ps-progress-bar");
+      const layersEl = document.getElementById("ps-layers-list");
+      const prevWrap = document.getElementById("ps-preview-wrap");
+      const prevImg = document.getElementById("ps-preview-img");
+      if (!txt || !bar) return;
+      const pct = st.total_stages ? Math.round((st.stage_index / st.total_stages) * 100) : 0;
+      bar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+      const styleBadge = st.style_label ? ` [${st.style_label}]` : "";
+      txt.textContent = `الحالة: ${st.status}${styleBadge} — ${st.current_stage || "جاهز"} (${st.stage_index || 0}/${st.total_stages || 0})`;
 
-  function startPolling() {
-    if (pollTimer) return;
-    pollTimer = setInterval(() => {
-      if (open) refreshStatus();
-    }, 1000);
-  }
-
-  function togglePanel(force) {
-    open = typeof force === 'boolean' ? force : !open;
-    const panel = ensurePanel();
-    panel.style.display = open ? 'flex' : 'none';
-    const btn = document.getElementById('btn-photoshop-pilot');
-    if (btn) {
-      btn.classList.toggle('active', open);
-      btn.style.borderColor = open ? '#31A8FF' : '';
-      btn.style.background = open ? 'rgba(49,168,255,0.22)' : '';
+      if (layersEl && Array.isArray(st.layers_created)) {
+        layersEl.innerHTML = st.layers_created
+          .map(l => `<span style="background:#1e293b;border:1px solid #334155;border-radius:6px;padding:2px 6px;font-size:10px;color:#a5b4fc;">${l.name}</span>`)
+          .join("");
+      }
+      if (prevWrap && prevImg) {
+        if (st.preview_url) {
+          prevImg.src = st.preview_url + "?t=" + Math.floor(st.updated_at || Date.now());
+          prevWrap.style.display = "block";
+        } else {
+          prevWrap.style.display = "none";
+        }
+      }
+      if (st.status === "running" || st.status === "paused") {
+        const p = document.getElementById("samir-ps-panel");
+        if (p) p.style.display = "block";
+      }
+    } catch (e) {
+      /* ignore network hiccup */
     }
+  }
+
+  function togglePanel() {
+    ensurePanel();
+    const p = document.getElementById("samir-ps-panel");
+    const open = p.style.display === "none";
+    p.style.display = open ? "block" : "none";
     if (open) {
       refreshStatus();
-      startPolling();
+      if (!pollTimer) pollTimer = setInterval(refreshStatus, 2500);
     }
   }
 
-  function init() {
-    const btn = document.getElementById('btn-photoshop-pilot');
-    if (btn) btn.addEventListener('click', () => togglePanel());
-    ensurePanel();
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
-
-  window.SamirPhotoshopPilot = { togglePanel, sendCommand, refreshStatus };
+  window.SamirPhotoshopPilot = { togglePanel, refreshStatus, sendCommand };
 })();

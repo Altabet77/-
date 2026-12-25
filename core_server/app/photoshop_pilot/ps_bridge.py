@@ -257,6 +257,170 @@ def build_stage_jsx(
     return "\n".join(lines)
 
 
+_PS_BLEND_MODE_MAP = {
+    "NORMAL": "BlendMode.NORMAL",
+    "MULTIPLY": "BlendMode.MULTIPLY",
+    "SCREEN": "BlendMode.SCREEN",
+    "OVERLAY": "BlendMode.OVERLAY",
+    "SOFTLIGHT": "BlendMode.SOFTLIGHT",
+    "COLORDODGE": "BlendMode.COLORDODGE",
+    "LINEARLIGHT": "BlendMode.LINEARLIGHT",
+    "DARKEN": "BlendMode.DARKEN",
+    "LIGHTEN": "BlendMode.LIGHTEN",
+}
+
+
+def build_raster_layer_jsx(
+    *,
+    doc_name: str,
+    width: int,
+    height: int,
+    layer_name: str,
+    png_path: str,
+    opacity: float = 100.0,
+    blend_mode: str = "NORMAL",
+    create_doc: bool = False,
+    apply_polish: bool = False,
+    save_psd_path: Optional[str] = None,
+    export_png_path: Optional[str] = None,
+    done_marker: Optional[str] = None,
+) -> str:
+    """
+    يبني كود ExtendScript (JSX) لإضافة طبقة PNG شفافة حقيقية إلى مستند Photoshop
+    مع ضبط الشفافية ونمط المزج (Multiply / Screen / Normal) وحفظ PSD و PNG.
+    """
+    blend_expr = _PS_BLEND_MODE_MAP.get(str(blend_mode).upper(), "BlendMode.NORMAL")
+    op_val = max(0.0, min(100.0, float(opacity)))
+    lines: List[str] = [
+        "app.displayDialogs = DialogModes.NO;",
+        "app.preferences.rulerUnits = Units.PIXELS;",
+        "var doc = null;",
+    ]
+    if create_doc:
+        lines.extend([
+            f"doc = app.documents.add({int(width)}, {int(height)}, 72, {_js_str(doc_name)}, NewDocumentMode.RGB, DocumentFill.TRANSPARENT);",
+        ])
+    else:
+        lines.extend([
+            "for (var i=0; i<app.documents.length; i++) {",
+            f"  if (app.documents[i].name == {_js_str(doc_name)}) {{ doc = app.documents[i]; break; }}",
+            "}",
+            "if (!doc && app.documents.length > 0) { doc = app.activeDocument; }",
+            f"if (!doc) {{ doc = app.documents.add({int(width)}, {int(height)}, 72, {_js_str(doc_name)}, NewDocumentMode.RGB, DocumentFill.TRANSPARENT); }}",
+            "app.activeDocument = doc;",
+        ])
+
+    lines.extend([
+        f"var _srcFile = new File({_js_str(str(png_path))});",
+        "if (_srcFile.exists) {",
+        "  var _srcDoc = app.open(_srcFile);",
+        "  var _dupLayer = _srcDoc.artLayers[0].duplicate(doc, ElementPlacement.PLACEATBEGINNING);",
+        "  _srcDoc.close(SaveOptions.DONOTSAVECHANGES);",
+        "  app.activeDocument = doc;",
+        f"  _dupLayer.name = {_js_str(layer_name)};",
+        f"  _dupLayer.opacity = {op_val:.1f};",
+        f"  try {{ _dupLayer.blendMode = {blend_expr}; }} catch(e) {{}}",
+        "  doc.activeLayer = _dupLayer;",
+        "}",
+    ])
+
+    if apply_polish:
+        lines.extend([
+            "try {",
+            "  for (var _pi=0; _pi<doc.artLayers.length; _pi++) {",
+            "    if (doc.artLayers[_pi].name.indexOf('Anime Art') !== -1) {",
+            "      doc.artLayers[_pi].applyUnSharpMask(38, 1.1, 2); break;",
+            "    }",
+            "  }",
+            "} catch(e) {}",
+        ])
+
+    lines.append("try{app.runMenuItem(stringIDToTypeID('fitOnScreen'));}catch(e){}")
+
+    if save_psd_path:
+        lines.append(
+            "var psdOpt = new PhotoshopSaveOptions(); psdOpt.layers = true; psdOpt.embedColorProfile = true;"
+            f"doc.saveAs(new File({_js_str(str(save_psd_path))}), psdOpt, true, Extension.LOWERCASE);"
+        )
+    if export_png_path:
+        lines.append(
+            "var pngOpt = new PNGSaveOptions(); pngOpt.compression = 4;"
+            f"doc.saveAs(new File({_js_str(str(export_png_path))}), pngOpt, true, Extension.LOWERCASE);"
+        )
+    if done_marker:
+        lines.append(
+            f"var _ok = new File({_js_str(str(done_marker))}); _ok.open('w'); _ok.write('OK:'+{_js_str(layer_name)}); _ok.close();"
+        )
+    return "\n".join(lines)
+
+
+def build_layer_tweak_jsx(
+    *,
+    doc_name: str,
+    target_layers: List[str],
+    visible: Optional[bool] = None,
+    opacity: Optional[float] = None,
+    fill_hex: Optional[str] = None,
+    save_psd_path: Optional[str] = None,
+    export_png_path: Optional[str] = None,
+    done_marker: Optional[str] = None,
+) -> str:
+    """
+    يعدل خصائص طبقة أو أكثر داخل مستند Photoshop المفتوح (الإظهار/الإخفاء، الشفافية، أو لون الخلفية).
+    """
+    lines: List[str] = [
+        "app.displayDialogs = DialogModes.NO;",
+        "var doc = null;",
+        "for (var i=0; i<app.documents.length; i++) {",
+        f"  if (app.documents[i].name == {_js_str(doc_name)}) {{ doc = app.documents[i]; break; }}",
+        "}",
+        "if (!doc && app.documents.length > 0) { doc = app.activeDocument; }",
+        "if (doc) {",
+        "  app.activeDocument = doc;",
+    ]
+    for lname in target_layers:
+        lines.extend([
+            "  for (var li=0; li<doc.artLayers.length; li++) {",
+            f"    if (doc.artLayers[li].name.toLowerCase().indexOf({_js_str(lname.lower())}) !== -1) {{",
+            "      var _tl = doc.artLayers[li];",
+        ])
+        if visible is not None:
+            lines.append(f"      _tl.visible = {'true' if visible else 'false'};")
+        if opacity is not None:
+            op_val = max(0.0, min(100.0, float(opacity)))
+            lines.append(f"      _tl.opacity = {op_val:.1f};")
+        if fill_hex:
+            r, g, b = _hex_to_rgb(fill_hex)
+            lines.extend([
+                "      doc.activeLayer = _tl;",
+                "      doc.selection.selectAll();",
+                f"      var _fc = new SolidColor(); _fc.rgb.red={r}; _fc.rgb.green={g}; _fc.rgb.blue={b};",
+                "      doc.selection.fill(_fc, ColorBlendMode.NORMAL, 100, false);",
+                "      doc.selection.deselect();",
+            ])
+        lines.extend([
+            "    }",
+            "  }",
+        ])
+
+    if save_psd_path:
+        lines.append(
+            "  var psdOpt = new PhotoshopSaveOptions(); psdOpt.layers = true; psdOpt.embedColorProfile = true;"
+            f"  doc.saveAs(new File({_js_str(str(save_psd_path))}), psdOpt, true, Extension.LOWERCASE);"
+        )
+    if export_png_path:
+        lines.append(
+            "  var pngOpt = new PNGSaveOptions(); pngOpt.compression = 4;"
+            f"  doc.saveAs(new File({_js_str(str(export_png_path))}), pngOpt, true, Extension.LOWERCASE);"
+        )
+    lines.append("}")
+    if done_marker:
+        lines.append(
+            f"var _ok = new File({_js_str(str(done_marker))}); _ok.open('w'); _ok.write('OK:tweak'); _ok.close();"
+        )
+    return "\n".join(lines)
+
+
 def send_ps_shortcut(action: str) -> str:
     """Quick Photoshop UI actions via Vision & Control keyboard shortcuts."""
     controller.focus_window("Photoshop")

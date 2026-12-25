@@ -137,6 +137,31 @@ STYLE_PRESETS: Dict[str, Dict[str, Any]] = {
         "tags": "Japanese black and white manga illustration, crisp ink linework, screentone shading, dramatic contrast",
         "is_anime": True,
     },
+    "anime_cinematic": {
+        "keywords": ["سينمائي", "جودة سينمائية", "انمي سينمائي", "أنمي سينمائي", "cinematic anime", "movie key visual", "anime film"],
+        "tags": "theatrical anime film key visual, cinematic 3-point rim lighting, volumetric light rays, dramatic atmospheric depth, crisp cel shading, sakuga masterpiece",
+        "is_anime": True,
+    },
+    "ufotable": {
+        "keywords": ["يوفوتابل", "ufotable", "قاتل الشياطين", "demon slayer", "kimetsu", "fate"],
+        "tags": "Ufotable anime movie aesthetic, dazzling glowing elemental energy particles, razor-sharp cel shading, intense rim light, dynamic cinematic action framing",
+        "is_anime": True,
+    },
+    "mappa": {
+        "keywords": ["مابا", "mappa", "جوجوتسو", "jujutsu", "chainsaw", "رجل المنشار"],
+        "tags": "MAPPA modern anime film cinematography, moody dark-urban color grading, intense shadow contrast, glowing aura accents, crisp clean ink linework",
+        "is_anime": True,
+    },
+    "dark_seinen": {
+        "keywords": ["سينين", "seinen", "مظلم", "هجوم العمالقة", "attack on titan", "berserk", "فينلاند", "vinland"],
+        "tags": "dark seinen anime film aesthetic, dramatic chiaroscuro lighting, steel-blue and crimson moody palette, detailed ink crosshatching, epic atmosphere",
+        "is_anime": True,
+    },
+    "cyberpunk_anime": {
+        "keywords": ["سايبربانك انمي", "سايبربانك أنمي", "ايدجرنرز", "edgerunners", "akira", "cyberpunk anime"],
+        "tags": "cyberpunk anime aesthetic, glowing neon cyan and magenta rain reflections, anamorphic lens bloom, futuristic night skyline, crisp anime cel shading",
+        "is_anime": True,
+    },
     "anime": {
         "keywords": ["انمي", "أنمي", "anime", "اوتاكو", "كرتون ياباني"],
         "tags": "high quality anime style, cel shaded, crisp line art, expressive eyes, vibrant anime illustration",
@@ -190,7 +215,8 @@ def _detect_style_preset(prompt: str, requested_style: str = "auto") -> tuple[st
     req_clean = (requested_style or "auto").lower().strip()
     combined = f"{'' if req_clean == 'auto' else req_clean} {prompt or ''}".lower()
     priority_order = [
-        "shonen", "ghibli", "shinkai", "retro_anime", "chibi", "manga",
+        "ufotable", "mappa", "shinkai", "ghibli", "cyberpunk_anime", "dark_seinen",
+        "retro_anime", "shonen", "anime_cinematic", "chibi", "manga",
         "cel_shading", "flat_coloring", "soft_coloring", "semi_realistic",
         "cartoon", "comic", "concept_art", "2d_illustration", "sketch",
         "pixel_art", "watercolor", "oil_painting", "3d render", "cyberpunk",
@@ -219,9 +245,15 @@ def _detect_style_preset(prompt: str, requested_style: str = "auto") -> tuple[st
     return req_clean, fallback["tags"], bool(fallback["is_anime"])
 
 
-def _clean_and_save_image(image_bytes: bytes, filename: str, strip_watermark_bar: bool = False) -> Optional[Path]:
+def _clean_and_save_image(
+    image_bytes: bytes,
+    filename: str,
+    strip_watermark_bar: bool = False,
+    target_width: int = 1024,
+    target_height: int = 1024,
+) -> Optional[Path]:
     """
-    معالجة الصورة وحفظها بدقة 1024x1024، مع قص الشريط السفلي فقط للمحركات التي تضيف شعاراً (مثل Pollinations)
+    معالجة الصورة وحفظها بالدقة المطلوبة (1024x1024 أو أبعاد سينمائية) بدون علامات مائية.
     """
     try:
         if len(image_bytes) < 20480:
@@ -265,7 +297,9 @@ def _clean_and_save_image(image_bytes: bytes, filename: str, strip_watermark_bar
             right = left + crop_bottom if width > crop_bottom else width
             img = img.crop((left, 0, right, crop_bottom))
 
-        final_img = img.convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS)
+        out_w = max(512, min(2048, int(target_width or 1024)))
+        out_h = max(512, min(2048, int(target_height or 1024)))
+        final_img = img.convert("RGB").resize((out_w, out_h), Image.Resampling.LANCZOS)
         file_path = IMAGES_DIR / filename
         final_img.save(file_path, "JPEG", quality=95, optimize=True)
         logger.info(f"Image saved cleanly ({final_img.size}): {file_path}")
@@ -726,7 +760,15 @@ def _extract_gradio_file_url(sse_text: str, host: str) -> Optional[str]:
     return None
 
 
-async def _run_gradio_image_space(host: str, endpoint: str, data: list[Any], prefix: str, timeout: float = 12.0) -> Optional[str]:
+async def _run_gradio_image_space(
+    host: str,
+    endpoint: str,
+    data: list[Any],
+    prefix: str,
+    timeout: float = 12.0,
+    target_width: int = 1024,
+    target_height: int = 1024,
+) -> Optional[str]:
     """تنفيذ موحد لخوادم Gradio المجانية مع فترة تبريد 3 دقائق عند الزحام لتفادي التأخير."""
     if time.time() < _GRADIO_COOLDOWN.get(prefix, 0.0):
         return None
@@ -750,9 +792,15 @@ async def _run_gradio_image_space(host: str, endpoint: str, data: list[Any], pre
             r_img = await client.get(img_url)
             if r_img.status_code == 200 and len(r_img.content) > 15000:
                 filename = f"{prefix}_{int(time.time() * 1000)}.jpg"
-                saved = _clean_and_save_image(r_img.content, filename, strip_watermark_bar=False)
+                saved = _clean_and_save_image(
+                    r_img.content,
+                    filename,
+                    strip_watermark_bar=False,
+                    target_width=target_width,
+                    target_height=target_height,
+                )
                 if saved:
-                    logger.info(f"Generated 1024x1024 image via {prefix}: {saved}")
+                    logger.info(f"Generated {target_width}x{target_height} image via {prefix}: {saved}")
                     return f"/static/generated/{filename}"
     except Exception as e:
         _GRADIO_COOLDOWN[prefix] = time.time() + 180.0
@@ -760,23 +808,25 @@ async def _run_gradio_image_space(host: str, endpoint: str, data: list[Any], pre
     return None
 
 
-async def _try_generate_gradio_flux_merged(prompt: str, seed: Optional[int] = None) -> Optional[str]:
-    """توليد صور 1024x1024 فائقة الدقة والالتزام بالوصف عبر FLUX.1-Merged Studio."""
+async def _try_generate_gradio_flux_merged(prompt: str, seed: Optional[int] = None, width: int = 1024, height: int = 1024) -> Optional[str]:
+    """توليد صور فائقة الدقة والالتزام بالوصف عبر FLUX.1-Merged Studio."""
     use_seed = seed if seed is not None else random.randint(1, 2147483647)
     return await _run_gradio_image_space(
         "https://multimodalart-flux-1-merged.hf.space",
         "infer",
-        [prompt[:1000], use_seed, True, 1024, 1024, 3.5, 4],
+        [prompt[:1000], use_seed, True, int(width), int(height), 3.5, 4],
         "samir_fluxm",
-        timeout=13.0,
+        timeout=15.0,
+        target_width=width,
+        target_height=height,
     )
 
 
-async def _try_generate_gradio_midjourney(prompt: str, negative_prompt: str = "", style: str = "auto", seed: Optional[int] = None) -> Optional[str]:
-    """توليد صور احترافية 1024x1024 عبر Midjourney Studio مع دعم البرومبت السلبي والستايل."""
+async def _try_generate_gradio_midjourney(prompt: str, negative_prompt: str = "", style: str = "auto", seed: Optional[int] = None, width: int = 1024, height: int = 1024) -> Optional[str]:
+    """توليد صور احترافية عبر Midjourney Studio مع دعم البرومبت السلبي والستايل."""
     use_seed = seed if seed is not None else random.randint(1, 2147483647)
     st_low = (style or "").lower()
-    if any(k in st_low for k in ("anime", "shonen", "ghibli", "shinkai", "manga", "chibi", "cel", "retro")):
+    if any(k in st_low for k in ("anime", "shonen", "ghibli", "shinkai", "manga", "chibi", "cel", "retro", "ufotable", "mappa", "seinen")):
         mj_style = "Anime"
     elif "3d" in st_low:
         mj_style = "3D Model"
@@ -788,9 +838,11 @@ async def _try_generate_gradio_midjourney(prompt: str, negative_prompt: str = ""
     return await _run_gradio_image_space(
         "https://mukaist-midjourney.hf.space",
         "run",
-        [prompt[:1000], neg_full[:400], True, mj_style, use_seed, 1024, 1024, 6.0, True],
+        [prompt[:1000], neg_full[:400], True, mj_style, use_seed, int(width), int(height), 6.0, True],
         "samir_mj",
-        timeout=13.0,
+        timeout=15.0,
+        target_width=width,
+        target_height=height,
     )
 
 
@@ -807,15 +859,17 @@ async def _try_generate_gradio_sd35(prompt: str, negative_prompt: str = "") -> O
     )
 
 
-async def _try_generate_gradio_flux(prompt: str) -> Optional[str]:
-    """توليد صور 1024x1024 احتياطية عبر FLUX.1 Realtime HD."""
+async def _try_generate_gradio_flux(prompt: str, width: int = 1024, height: int = 1024) -> Optional[str]:
+    """توليد صور احتياطية عبر FLUX.1 Realtime HD."""
     seed = random.randint(1, 9999999)
     return await _run_gradio_image_space(
         "https://kingnish-realtime-flux.hf.space",
         "generate_image",
-        [prompt[:1000], seed, 1024, 1024],
+        [prompt[:1000], seed, int(width), int(height)],
         "samir_flux",
-        timeout=10.0,
+        timeout=12.0,
+        target_width=width,
+        target_height=height,
     )
 
 
@@ -824,8 +878,10 @@ async def _try_generate_pollinations(
     seed: Optional[int] = None,
     image_ref_url: Optional[str] = None,
     wait_cooldown: bool = False,
+    width: int = 1024,
+    height: int = 1024,
 ) -> Optional[str]:
-    """توليد أو تعديل صور دقيقة 1024x1024 عبر Pollinations FLUX مع احترام فترة التبريد (45 ثانية)."""
+    """توليد أو تعديل صور دقيقة عبر Pollinations FLUX مع احترام فترة التبريد (45 ثانية)."""
     global _POLLINATIONS_COOLDOWN_UNTIL
     remaining = _POLLINATIONS_COOLDOWN_UNTIL - time.time()
     if remaining > 0:
@@ -845,12 +901,12 @@ async def _try_generate_pollinations(
     use_seed = seed if seed is not None else random.randint(1, 99999999)
     img_q = f"&image={urllib.parse.quote(image_ref_url, safe='')}" if image_ref_url else ""
     for model_q in ("&model=flux", ""):
-        p_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&seed={use_seed}{model_q}{img_q}"
+        p_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width={int(width)}&height={int(height)}&nologo=true&seed={use_seed}{model_q}{img_q}"
         try:
-            async with httpx.AsyncClient(timeout=20.0, verify=False, follow_redirects=True, headers=headers) as client:
+            async with httpx.AsyncClient(timeout=22.0, verify=False, follow_redirects=True, headers=headers) as client:
                 resp = await client.get(p_url)
                 if resp.status_code == 200 and len(resp.content) > 15000:
-                    saved_path = _clean_and_save_image(resp.content, filename, strip_watermark_bar=False)
+                    saved_path = _clean_and_save_image(resp.content, filename, strip_watermark_bar=False, target_width=width, target_height=height)
                     if saved_path:
                         _POLLINATIONS_COOLDOWN_UNTIL = time.time() + 46.0
                         return f"/static/generated/{filename}"
@@ -865,18 +921,18 @@ async def _try_generate_pollinations(
     return None
 
 
-async def _race_gradio_engines(final_prompt: str, negative_prompt: str, style: str, seed: Optional[int]) -> tuple[Optional[str], str]:
+async def _race_gradio_engines(final_prompt: str, negative_prompt: str, style: str, seed: Optional[int], width: int = 1024, height: int = 1024) -> tuple[Optional[str], str]:
     """سباق متوازٍ بين خوادم Gradio السريعة (أول محرك ينجح يفوز فوراً بدون انتظار الآخرين)."""
     tasks = [
-        asyncio.create_task(_try_generate_gradio_flux_merged(final_prompt, seed=seed)),
-        asyncio.create_task(_try_generate_gradio_midjourney(final_prompt, negative_prompt=negative_prompt, style=style, seed=seed)),
-        asyncio.create_task(_try_generate_gradio_flux(final_prompt)),
+        asyncio.create_task(_try_generate_gradio_flux_merged(final_prompt, seed=seed, width=width, height=height)),
+        asyncio.create_task(_try_generate_gradio_midjourney(final_prompt, negative_prompt=negative_prompt, style=style, seed=seed, width=width, height=height)),
+        asyncio.create_task(_try_generate_gradio_flux(final_prompt, width=width, height=height)),
     ]
     labels = {tasks[0]: "FLUX.1 Precision Studio", tasks[1]: "Midjourney HD Studio", tasks[2]: "FLUX.1 Realtime Studio"}
     pending = set(tasks)
     try:
         while pending:
-            done, pending = await asyncio.wait(pending, timeout=14.0, return_when=asyncio.FIRST_COMPLETED)
+            done, pending = await asyncio.wait(pending, timeout=16.0, return_when=asyncio.FIRST_COMPLETED)
             if not done:
                 break
             for t in done:
@@ -900,6 +956,8 @@ async def _generate_with_best_engine(
     seed: Optional[int] = None,
     style: str = "auto",
     image_ref_url: Optional[str] = None,
+    width: int = 1024,
+    height: int = 1024,
 ) -> tuple[Optional[str], str]:
     """تشغيل أفضل محرك متاح بسرعة عالية (بدون أي انتظار متسلسل على خوادم معطلة)."""
     grok_url = await _try_generate_xai_grok(final_prompt)
@@ -910,11 +968,11 @@ async def _generate_with_best_engine(
     if nano_url:
         return nano_url, "Google Nano Banana (Gemini Image)"
 
-    poll_url = await _try_generate_pollinations(final_prompt, seed=seed, image_ref_url=image_ref_url)
+    poll_url = await _try_generate_pollinations(final_prompt, seed=seed, image_ref_url=image_ref_url, width=width, height=height)
     if poll_url:
         return poll_url, "Pollinations FLUX Studio"
 
-    g_url, g_name = await _race_gradio_engines(final_prompt, negative_prompt, style, seed)
+    g_url, g_name = await _race_gradio_engines(final_prompt, negative_prompt, style, seed, width=width, height=height)
     if g_url:
         return g_url, g_name
 
@@ -932,6 +990,8 @@ async def _generate_with_best_engine(
         seed=seed,
         image_ref_url=image_ref_url,
         wait_cooldown=True,
+        width=width,
+        height=height,
     )
     if poll_retry_url:
         return poll_retry_url, "Pollinations FLUX Studio"
@@ -1031,10 +1091,12 @@ async def _build_vision_locked_edit_prompt(src_path: Path, edit_instruction: str
 async def tool_generate_image(
     prompt: str,
     style: str = "auto",
-    model: str = "flux"
+    model: str = "flux",
+    width: int = 1024,
+    height: int = 1024,
 ) -> Dict[str, Any]:
     """
-    توليد ورسم وعرض الصور بالذكاء الاصطناعي بدقة عالية 1024x1024 مع بحث مسبق + تدقيق بصري تلقائي عبر Gemini Vision.
+    توليد ورسم وعرض الصور بالذكاء الاصطناعي بدقة عالية مع بحث مسبق + تدقيق بصري تلقائي عبر Vision LLM.
     """
     try:
         # 1. اكتشاف الستايل المناسب وتفاصيل الشخصية/الموضوع بدقة
@@ -1048,7 +1110,14 @@ async def tool_generate_image(
         # 2. التوليد بالمحرك الأسرع والأدق
         sid = (current_image_session_var.get() or "default").strip() or "default"
         gen_seed = random.randint(1, 99999999)
-        img_url, engine_name = await _generate_with_best_engine(final_prompt, negative_prompt, seed=gen_seed, style=resolved_style)
+        img_url, engine_name = await _generate_with_best_engine(
+            final_prompt,
+            negative_prompt,
+            seed=gen_seed,
+            style=resolved_style,
+            width=width,
+            height=height,
+        )
         if not img_url:
             return {
                 "status": "error",
@@ -1063,7 +1132,14 @@ async def tool_generate_image(
             logger.info(f"[ImageGen] Vision audit flagged mismatch (score={audit.get('match_score')}): {audit.get('issues')} — refining...")
             refined_prompt = f"{audit['corrected_prompt']}, {style_tags}, high detail, no watermark"
             retry_seed = random.randint(1, 99999999)
-            retry_url, retry_engine = await _generate_with_best_engine(refined_prompt, negative_prompt, seed=retry_seed, style=resolved_style)
+            retry_url, retry_engine = await _generate_with_best_engine(
+                refined_prompt,
+                negative_prompt,
+                seed=retry_seed,
+                style=resolved_style,
+                width=width,
+                height=height,
+            )
             if retry_url:
                 img_url = retry_url
                 engine_name = f"{retry_engine} (Vision-Refined)"

@@ -119,7 +119,10 @@ SAMIR_SYSTEM_PROMPT = """# شخصية سمير (Samir AI) | أسلوب التو�
 13. فحص وقراءة الروابط (إنستغرام، يوتيوب، الويب) → inspect_url(url)
 14. رؤية الشاشة وتصفح الحاسوب → لديك وصول كامل وصلاحيات على نظام ويندوز. عند طلب "شوف الصفحة" أو "شوف الشاشة" أو "ترجم اللي قدامي"، انظر للقطة الشاشة الحية المرفقة مباشرة أو استدعِ take_screenshot واقرأ النصوص وترجمها للمستخدم فوراً.
 15. التحكم الذكي بالحاسوب (Samir Vision & Control) → عندما يطلب المستخدم تنفيذ مهمة متعددة الخطوات على الجهاز (مثل فتح برنامج والبحث داخله، التنقل في مجلد، ضبط إعدادات، أو التفاعل مع نوافذ مفتوحة)، استدعِ أداة `samir_vision_control(task)` فوراً؛ فهي تفحص الشاشة عبر UI Automation ولقطات الشاشة وتنفذ المهمة بأمان مع طلب موافقة المستخدم لأي إجراء حساس.
-16. وضع الرسام داخل Photoshop (`samir_photoshop_pilot`) → عندما يقول المستخدم «يا سمير، فعّل وضع الرسام» أو يطلب الرسم/التعديل داخل Photoshop (مثل: ارسم شخصية داخل فوتوشوب، خلّي الخلفية زرقاء، تراجع عن آخر خطوة، أوقف الرسم)، استدعِ أداة `samir_photoshop_pilot(prompt, mode)` فوراً (`mode="draw"` للرسم الجديد، `mode="command"` لتعديل حي أو تراجع أو إيقاف).
+16. وضع الرسام السينمائي داخل Adobe Photoshop (`samir_photoshop_pilot`) → عندما يطلب المستخدم الرسم أو التصميم داخل Photoshop / الفوتوشوب (مثل: «ارسم ايتادوري يوجي في الفوتوشوب بستايل مابا»، «ارسم على الفوتوشوب بستايل شينكاي سينمائي»، «فعّل وضع الرسام»، أو تعديل طبقات داخل الفوتوشوب مثل «زيد التوهج»، «وضح الحبر»، «شيل الإطار السينمائي»، «غيّر الخلفية أزرق»، «تراجع»)، استدعِ أداة `samir_photoshop_pilot(prompt, mode, style, aspect)` فوراً!
+   - يدعم المحرك 9 ستايلات أنمي سينمائية حقيقية على 7 طبقات احترافية: `anime_cinematic`, `shinkai`, `ufotable`, `mappa`, `ghibli`, `cyberpunk_anime`, `dark_seinen`, `retro_90s`, `manga_ink` (أو `auto`).
+   - `mode="draw"` للرسم الجديد داخل Photoshop، و`mode="command"` لتعديل الطبقات والتوهج والإطار والخلفية والتراجع.
+   - إذا انتهت الأداة بنجاح وأرجعت `image_url`، اعرض الصورة النهائية في الرد بصيغة `![رسمة سمير في فوتوشوب](image_url)` واذكر الطبقات والملف PSD باختصار باللهجة الليبية.
 15. تغيير سرعة نطق وإلقاء الكلام → عند طلب المستخدم تعديل سرعة الكلام، استدعِ set_speech_speed(speed) فوراً بالأرقام (1.0, 2.0, 3.0, 4.0, 5.0).
 
 # تنظيم القوائم والنصوص (عند الحاجة فقط):
@@ -230,6 +233,15 @@ _FAST_CHAT_KEYWORDS = [
     "بسرعة", "سؤال سريع", "ok", "تمام", "شكراً", "thanks", "هلا", "أهلاً",
 ]
 
+_PHOTOSHOP_SITE_HINTS = (
+    "فوتوشوب", "الفوتوشوب", "photoshop", "وضع الرسام", "بالفوتوشوب", "على الفوتوشوب", "في الفوتوشوب",
+)
+_PHOTOSHOP_ACTION_HINTS = (
+    "ارسم", "رسم", "صمم", "لوحة", "انمي", "أنمي", "شخصية", "مشهد", "سينمائ", "ستايل",
+    "مابا", "mappa", "يوفوتيبل", "ufotable", "شينكاي", "shinkai", "غيبلي", "ghibli",
+    "مانغا", "manga", "سايبربانك", "توهج", "حبر", "طبقات", "إطار", "اطار", "خلفية", "تراجع", "psd",
+)
+
 _IMAGE_EDIT_KEYWORDS = [
     "عدّل", "عدل", "تعديل", "غير لون", "غيّر لون", "غير الخلفية", "غيّر الخلفية",
     "حول الصورة", "حوّل الصورة", "حوّل الرسمة", "حول الرسمة", "بستايل",
@@ -256,6 +268,7 @@ _IMAGE_GEN_KEYWORDS = [
 
 # أفضل نموذج لكل نوع مهمة (بالأولوية — يأخذ أول متاح)
 _ROUTING_MAP: Dict[str, List[str]] = {
+    "photoshop_draw":   ["gemini", "qwen", "groq", "claude", "openai", "duckai"],
     "image_generation": ["gemini", "qwen", "groq", "claude", "openai", "duckai"],
     "image_edit":       ["gemini", "qwen", "groq", "claude", "openai", "duckai"],
     "coding":           ["qwen", "claude", "gemini", "openai", "groq", "duckai"],
@@ -288,6 +301,12 @@ def _detect_task_type(
 ) -> Dict[str, Any]:
     """يحلل نص المستخدم ويصنّف نوع المهمة تلقائياً."""
     text_lower = user_text.lower()
+
+    # طلبات الرسم أو التعديل السينمائي داخل Adobe Photoshop (أولوية قصوى حتى لا تُبتلع في توليد الصور العادي)
+    if any(ps in text_lower for ps in _PHOTOSHOP_SITE_HINTS) and (
+        "وضع الرسام" in text_lower or any(act in text_lower for act in _PHOTOSHOP_ACTION_HINTS)
+    ):
+        return {"type": "photoshop_draw", "confidence": 1.0, "reason": "طلب رسم أنمي سينمائي أو تعديل طبقات داخل Adobe Photoshop"}
 
     # طلبات تعديل صورة أو رسمة سابقة أو مرفقة (أعلى أولوية من التوليد الجديد ومن الرؤية السلبية)
     if any(kw in text_lower for kw in _IMAGE_EDIT_KEYWORDS) and not any(
@@ -982,7 +1001,7 @@ class AIOrchestrator:
             reply_text = re.sub(r'```(?:json)?\s*\{[\s\S]*?"style"[\s\S]*?\}\s*```', '', reply_text).strip()
 
         # معالجة وتثبيت صور الذكاء الاصطناعي بدقة تامة ومنع أي روابط مزيفة
-        img_tools = [tc for tc in all_tool_calls_executed if tc.get("name") in ["generate_image", "generate_ai_image", "imagine_image", "edit_image"]]
+        img_tools = [tc for tc in all_tool_calls_executed if tc.get("name") in ["generate_image", "generate_ai_image", "imagine_image", "edit_image", "samir_photoshop_pilot"]]
         if img_tools:
             import re
             # تنظيف أي روابط صور وهمية أو غير مكتملة بالكامل
@@ -996,6 +1015,35 @@ class AIOrchestrator:
                 clean_p = tc_res.get("prompt") or tc.get("arguments", {}).get("prompt", "رسمة سمير")
                 if real_img_url and real_img_url not in reply_text:
                     reply_text += f"\n\n![{clean_p}]({real_img_url})" 
+
+        # صمام أمان لطلبات الرسم في Adobe Photoshop: تنفيذ الأداة مباشرة إذا لم يستدعها النموذج
+        if task_info.get("type") == "photoshop_draw" and not any(
+            tc.get("name") == "samir_photoshop_pilot"
+            for tc in all_tool_calls_executed
+        ):
+            logger.info("Photoshop draw task detected but model did not call tool — auto-executing samir_photoshop_pilot...")
+            try:
+                from app.tools.photoshop_pilot_tool import tool_samir_photoshop_pilot
+                low_ps = user_text.lower()
+                is_cmd = any(
+                    k in low_ps
+                    for k in ("تراجع", "undo", "إعادة", "redo", "أوقف مؤقت", "كمل الرسم", "استأنف", "ألغ", "توهج", "شيل الإطار", "إطار", "خطوط الحبر", "الظلال", "غيّر الخلفية", "غير الخلفية")
+                ) and not any(d in low_ps for d in ("ارسم", "رسم", "صمم", "لوحة جديدة"))
+                ps_mode = "command" if is_cmd else "draw"
+                ps_res = await tool_samir_photoshop_pilot(prompt=user_text, mode=ps_mode)
+                all_tool_calls_executed.append({
+                    "name": "samir_photoshop_pilot",
+                    "arguments": {"prompt": user_text, "mode": ps_mode},
+                    "result": ps_res,
+                })
+                ps_reply = ps_res.get("reply") or ps_res.get("message") or ""
+                ps_img = ps_res.get("image_url") or ""
+                if ps_reply:
+                    reply_text = ps_reply
+                if ps_img and ps_img not in reply_text:
+                    reply_text += f"\n\n![{user_text}]({ps_img})"
+            except Exception as auto_ps_err:
+                logger.error(f"Auto-executing samir_photoshop_pilot failed: {auto_ps_err}")
 
         # صمام أمان لطلبات التعديل والرسم: تنفيذ الأداة مباشرة إذا لم يستدعها النموذج
         if task_info.get("type") == "image_edit" and not any(
