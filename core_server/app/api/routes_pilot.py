@@ -152,3 +152,10 @@ async def run_freefall_app_task(req: FreefallTaskRequest):
         req.fake,
         req.seconds,
     )
+
+
+@router.get("/freefall/drop-status")
+async def get_freefall_drop_status():
+    from app.tools import freefall_drop_bridge
+
+    return freefall_drop_bridge.status()

@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS,
+    RGBQUAD,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
@@ -25,10 +26,9 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetSystemMetrics, PeekMessageW,
-    PostQuitMessage, RegisterClassW, TranslateMessage, UpdateLayeredWindow, AC_SRC_ALPHA,
-    AC_SRC_OVER, BLENDFUNCTION, CS_HREDRAW, CS_VREDRAW, HWND_TOPMOST, MSG, PM_REMOVE,
-    SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    PostQuitMessage, RegisterClassW, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
+    HWND_TOPMOST, MSG, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN, SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use flight::{Flight, Point};
@@ -39,6 +39,7 @@ struct CompanionState {
     visible: bool,
     state: BuddyState,
     pos: Point,
+    mic_level: f64,
     flight: Option<Flight>,
     burst_start: Option<f64>,
     quit: bool,
@@ -109,7 +110,7 @@ fn start_control_server(shared: Arc<Mutex<CompanionState>>, start: Instant) {
                     if let Some(ns) = parse_query_str(body, "state") {
                         st.state = BuddyState::from_str(ns);
                     }
-                    r#"{"ok":true,"action":"fly"}"#
+                    r#"{"ok":true,"action":"fly"}"#.to_string()
                 } else if first_line.starts_with("POST /state") {
                     if let Some(ns) = parse_query_str(body, "state") {
                         st.state = BuddyState::from_str(ns);
@@ -117,19 +118,30 @@ fn start_control_server(shared: Arc<Mutex<CompanionState>>, start: Instant) {
                             st.burst_start = Some(now);
                         }
                     }
+                    if let Some(lv) = parse_query_num(body, "mic_level") {
+                        st.mic_level = lv.clamp(0.0, 1.0);
+                    }
                     st.visible = true;
-                    r#"{"ok":true,"action":"state"}"#
+                    r#"{"ok":true,"action":"state"}"#.to_string()
                 } else if first_line.starts_with("POST /show") {
                     st.visible = true;
-                    r#"{"ok":true,"visible":true}"#
+                    r#"{"ok":true,"visible":true}"#.to_string()
                 } else if first_line.starts_with("POST /hide") {
                     st.visible = false;
-                    r#"{"ok":true,"visible":false}"#
+                    r#"{"ok":true,"visible":false}"#.to_string()
                 } else if first_line.starts_with("POST /quit") {
                     st.quit = true;
-                    r#"{"ok":true,"quit":true}"#
+                    r#"{"ok":true,"quit":true}"#.to_string()
+                } else if first_line.starts_with("GET /status") {
+                    format!(
+                        r#"{{"ok":true,"engine":"freefall-drop-windows-rust","visible":{},"state":"{}","x":{:.1},"y":{:.1}}}"#,
+                        st.visible,
+                        st.state.label(),
+                        st.pos.x,
+                        st.pos.y
+                    )
                 } else {
-                    r#"{"ok":true,"engine":"freefall-drop-windows-rust"}"#
+                    r#"{"ok":true,"engine":"freefall-drop-windows-rust"}"#.to_string()
                 }
             };
 
@@ -191,6 +203,7 @@ fn main() {
             visible: true,
             state: BuddyState::Working,
             pos: init_pos,
+            mic_level: 0.0,
             flight: Some(Flight::plan(
                 Point {
                     x: screen_w as f64 * 0.28,
@@ -222,7 +235,12 @@ fn main() {
                 biClrUsed: 0,
                 biClrImportant: 0,
             },
-            bmiColors: [Default::default(); 1],
+            bmiColors: [RGBQUAD {
+                rgbBlue: 0,
+                rgbGreen: 0,
+                rgbRed: 0,
+                rgbReserved: 0,
+            }; 1],
         };
         let mut dib_bits: *mut core::ffi::c_void = std::ptr::null_mut();
         let hbm = CreateDIBSection(hdc_mem, &bmi, DIB_RGB_COLORS, &mut dib_bits, std::ptr::null_mut(), 0);
@@ -257,6 +275,7 @@ fn main() {
                         tilt,
                         scale,
                         now,
+                        st.mic_level,
                         burst_age,
                         st.flight.as_ref(),
                         Point { x: 0.0, y: 0.0 },

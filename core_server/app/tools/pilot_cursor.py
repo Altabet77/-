@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from app.tools import freefall_engine
+from app.tools import freefall_drop_bridge, freefall_engine
 
 logger = logging.getLogger("samir.tools.pilot_cursor")
 
@@ -292,8 +292,26 @@ def ensure_started() -> None:
         _READY.wait(timeout=2.5)
 
 
+def _color_to_drop_state(color: str, label: str = "") -> str:
+    low = (label or "").lower()
+    if "استماع" in low or "listen" in low:
+        return "listening"
+    if "تفكير" in low or "think" in low:
+        return "thinking"
+    if "جاهز" in low or "تم" in low or "done" in low or color == "#2ecc71":
+        return "done"
+    if "توقف" in low or "موقف" in low or "pause" in low or "انتظار" in low or color == "#f5b041":
+        return "waiting"
+    if "خطأ" in low or "error" in low:
+        return "error"
+    return "working"
+
+
 def show(label: str = "سمير • وضع الطيار", color: str = "#ff3b2e") -> None:
-    """Show Samir's OWN virtual cursor without reading or touching the user's mouse."""
+    """Show Samir's OWN virtual cursor (prefers native Rust Freefall Drop when built)."""
+    if freefall_drop_bridge.is_available():
+        if freefall_drop_bridge.show(_color_to_drop_state(color, label)):
+            return
     ensure_started()
     w, h = _screen_size()
     with _LOCK:
@@ -309,6 +327,8 @@ def show(label: str = "سمير • وضع الطيار", color: str = "#ff3b2e"
 
 
 def hide() -> None:
+    if freefall_drop_bridge.is_available():
+        freefall_drop_bridge.hide()
     with _LOCK:
         _STATE["visible"] = False
 
@@ -320,6 +340,11 @@ def move_to(
     color: str = "#ff3b2e",
     wait_s: float = 0.05,
 ) -> None:
+    if freefall_drop_bridge.is_available():
+        if freefall_drop_bridge.fly(x, y, _color_to_drop_state(color, label)):
+            if wait_s > 0:
+                time.sleep(wait_s)
+            return
     ensure_started()
     with _LOCK:
         _STATE["visible"] = True
@@ -333,6 +358,9 @@ def move_to(
 
 
 def pulse(label: str = "", color: str = "#00d4ff") -> None:
+    if freefall_drop_bridge.is_available():
+        if freefall_drop_bridge.set_state(_color_to_drop_state(color, label)):
+            return
     ensure_started()
     with _LOCK:
         _STATE["visible"] = True
@@ -348,7 +376,11 @@ def glide_mouse(
     label: str = "سمير • يتحرك",
     color: str = "#ff3b2e",
 ) -> None:
-    """Visibly glide ONLY Samir's own glowing cursor — never moves the user's real mouse."""
+    """Visibly glide ONLY Samir's own companion (native Rust Freefall Drop preferred)."""
+    if freefall_drop_bridge.is_available():
+        if freefall_drop_bridge.fly(x, y, _color_to_drop_state(color, label)):
+            time.sleep(0.28)
+            return
     ensure_started()
     with _LOCK:
         cur_x, cur_y = float(_STATE["x"]), float(_STATE["y"])

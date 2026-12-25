@@ -104,6 +104,7 @@ impl FrameBuffer {
         tilt_deg: f64,
         scale: f64,
         now: f64,
+        mic_level: f64,
         burst_age: Option<f64>,
         flight: Option<&Flight>,
         origin: Point,
@@ -127,14 +128,24 @@ impl FrameBuffer {
         let total_scale = scale * (1.0 + 0.035 * breath) * 1.15; // crisp DPI-balanced presence
         let lx = pos.x - origin.x;
         let ly = pos.y - origin.y - 1.5 * breath;
+        let gcx = lx + (16.0 - DROP_TIP_X) * total_scale;
+        let gcy = ly + (16.0 - DROP_TIP_Y) * total_scale;
+
+        // 1b. Listening concentric rings (matches BuddyViews.swift lines 76-90)
+        if state == BuddyState::Listening {
+            let lv = mic_level.clamp(0.0, 1.0);
+            let r_base = 11.0 * total_scale;
+            let wave = 0.5 + 0.5 * (2.0 * std::f64::consts::PI * now / 1.2).sin();
+            let eff_lv = lv.max(0.18 * wave);
+            self.draw_circle_ring(gcx, gcy, r_base * (1.0 + eff_lv * 0.9), 1.6, c_mid, 0.55);
+            self.draw_circle_ring(gcx, gcy, r_base * (1.3 + eff_lv * 1.3), 1.2, c_mid, 0.24);
+        }
 
         // 2. Done burst ring (green expanding pulse)
         if let Some(age) = burst_age {
             if age < 0.6 {
                 let k = age / 0.6;
-                let cx = lx + (16.0 - DROP_TIP_X) * total_scale;
-                let cy = ly + (16.0 - DROP_TIP_Y) * total_scale;
-                self.draw_circle_ring(cx, cy, 11.0 * (0.6 + 1.6 * k), 2.2, LANDED_GREEN, 0.55 * (1.0 - k));
+                self.draw_circle_ring(gcx, gcy, 11.0 * total_scale * (0.6 + 1.6 * k), 2.2, LANDED_GREEN, 0.55 * (1.0 - k));
             }
         }
 
@@ -177,6 +188,18 @@ impl FrameBuffer {
                     };
                     self.blend_pixel(x, y, col, fill_cov);
 
+                    // Thinking shimmer band (sweeps every 1.1s at ~25 deg, matching BuddyViews.swift)
+                    if state == BuddyState::Thinking {
+                        let phase = (now % 1.1) / 1.1;
+                        let band_x = -24.0 + 48.0 * phase;
+                        let proj = (ux - 14.0) * 0.906 + (uy - 14.0) * 0.422;
+                        let dist_band = (proj - (band_x - 2.0)).abs();
+                        if dist_band < 7.0 {
+                            let s = 1.0 - dist_band / 7.0;
+                            self.blend_pixel(x, y, [255, 255, 255], 0.55 * s * s * fill_cov);
+                        }
+                    }
+
                     // Glossy white highlight ellipse at (12.5, 12.5)
                     let hx = (ux - 12.5) * 0.707 + (uy - 12.5) * 0.707;
                     let hy = -(ux - 12.5) * 0.707 + (uy - 12.5) * 0.707;
@@ -194,8 +217,6 @@ impl FrameBuffer {
         }
 
         // 5. Inner state glyph (pause bars, checkmark, or "!")
-        let gcx = lx + (16.0 - DROP_TIP_X) * total_scale;
-        let gcy = ly + (16.0 - DROP_TIP_Y) * total_scale;
         match state {
             BuddyState::Paused | BuddyState::Waiting => {
                 for ox in [-2.6, 2.6] {
