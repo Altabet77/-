@@ -678,7 +678,7 @@ def _execute_action(step: Dict[str, Any], real_w: int, real_h: int) -> str:
         return f"اختصار: {'+'.join(parts)}"
     if action == "scroll":
         pilot_cursor.show(label="سمير • تمرير", color="#00d4ff")
-        pyautogui.scroll(amount)
+        pilot_cursor.virtual_scroll(dy=int(amount))
         return f"تمرير ({amount})"
     if action == "open":
         target = text or keys

@@ -62,3 +62,41 @@ async def toggle_cursor(req: ToggleRequest):
 @router.post("/run")
 async def run_pilot(req: RunRequest):
     return await asyncio.to_thread(pilot_mode.run_pilot_sync, req.task, req.max_steps)
+
+
+@router.get("/freefall-status")
+async def get_freefall_status():
+    from app.tools import freefall_engine
+
+    return freefall_engine.get_status()
+
+
+@router.post("/freefall/reset")
+async def reset_freefall_kill_switch():
+    from app.tools import freefall_engine
+
+    freefall_engine.get_interrupt_monitor().reset_kill()
+    return {"status": "ok", "kill_switch_active": False}
+
+
+class InstantCommandRequest(BaseModel):
+    command: str = Field(..., min_length=1, max_length=200)
+
+
+@router.post("/freefall/instant")
+async def run_freefall_instant(req: InstantCommandRequest):
+    from app.tools import freefall_engine
+
+    matched = freefall_engine.match_instant_command(req.command)
+    if not matched:
+        return {"matched": False, "executed": False, "message": "لم يطابق أمراً فورياً — أرسله للمساعد الذكي."}
+    backend = freefall_engine.get_backend()
+    action = matched["action"]
+    if action == "scroll":
+        await asyncio.to_thread(backend.scroll, matched.get("dy", -3))
+    elif action == "press":
+        await asyncio.to_thread(backend.press_combo, matched["keys"])
+    elif action == "click":
+        cx, cy = backend.cursor_pos()
+        await asyncio.to_thread(backend.click, cx, cy, matched.get("button", "left"), matched.get("double", False), False)
+    return {"matched": True, "executed": True, "plan": matched}

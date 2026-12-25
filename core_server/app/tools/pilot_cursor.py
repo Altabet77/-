@@ -18,6 +18,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from app.tools import freefall_engine
+
 logger = logging.getLogger("samir.tools.pilot_cursor")
 
 _LOCK = threading.Lock()
@@ -369,50 +371,58 @@ def glide_mouse(
 
 
 def _send_mouse_event(flags: int) -> None:
-    ctypes.windll.user32.mouse_event(flags, 0, 0, 0, 0)
+    """Legacy shim kept for compatibility; prefers Freefall tagged SendInput."""
+    backend = freefall_engine.get_backend()
+    if backend.available:
+        backend._dispatch([backend._mouse_input(flags)])
+
+
+def start_interrupt_monitor() -> bool:
+    """Start Freefall's double-Esc kill switch & user-yield hooks."""
+    return freefall_engine.get_interrupt_monitor().start()
+
+
+def is_killed() -> bool:
+    return freefall_engine.get_interrupt_monitor().killed
+
+
+def reset_kill_switch() -> None:
+    freefall_engine.get_interrupt_monitor().reset_kill()
 
 
 def virtual_click(x: int, y: int, button: str = "left", double: bool = False, label: str = "سمير • نقر") -> None:
-    """Glide Samir's own cursor to (x, y), click in ~5ms, and restore the user's real mouse instantly."""
-    u32 = ctypes.windll.user32
+    """Glide Samir's companion indicator and click via Freefall's tagged DPI-aware SendInput backend."""
+    if is_killed():
+        logger.info("Freefall kill switch active — skipping virtual_click.")
+        return
     color = "#f5b041" if button == "right" else "#ff3b2e"
     glide_mouse(x, y, label=label, color=color)
     pulse(label=label, color="#00d4ff" if button != "right" else "#f5b041")
-
-    # Save user's real mouse position, click at target, and immediately restore user's cursor.
-    orig_x, orig_y = _cursor_pos()
-    try:
-        u32.SetCursorPos(int(x), int(y))
-        if button == "right":
-            _send_mouse_event(0x0008)  # RIGHTDOWN
-            _send_mouse_event(0x0010)  # RIGHTUP
-        else:
-            _send_mouse_event(0x0002)  # LEFTDOWN
-            _send_mouse_event(0x0004)  # LEFTUP
-            if double:
-                time.sleep(0.05)
-                _send_mouse_event(0x0002)
-                _send_mouse_event(0x0004)
-    finally:
-        u32.SetCursorPos(int(orig_x), int(orig_y))
+    freefall_engine.get_backend().click(x, y, button=button, double=double, restore_cursor=True)
 
 
 def virtual_drag(sx: int, sy: int, ex: int, ey: int) -> None:
-    """Show Samir's own cursor dragging, perform drag, and restore the user's real mouse."""
-    u32 = ctypes.windll.user32
-    orig_x, orig_y = _cursor_pos()
+    """Glide Samir's companion indicator and drag via Freefall's tagged DPI-aware SendInput backend."""
+    if is_killed():
+        logger.info("Freefall kill switch active — skipping virtual_drag.")
+        return
     glide_mouse(sx, sy, label="سمير • سحب", color="#f5b041")
     pulse(label="سحب", color="#f5b041")
-    try:
-        u32.SetCursorPos(int(sx), int(sy))
-        _send_mouse_event(0x0002)  # LEFTDOWN
-        time.sleep(0.06)
-        glide_mouse(ex, ey, label="سمير • إفلات", color="#2ecc71")
-        u32.SetCursorPos(int(ex), int(ey))
-        _send_mouse_event(0x0004)  # LEFTUP
-    finally:
-        u32.SetCursorPos(int(orig_x), int(orig_y))
+    glide_mouse(ex, ey, label="سمير • إفلات", color="#2ecc71")
+    freefall_engine.get_backend().drag(sx, sy, ex, ey, steps=12, restore_cursor=True)
     pulse(label="تم الإفلات", color="#2ecc71")
+
+
+def virtual_scroll(dy: int = -3, dx: int = 0, x: Optional[int] = None, y: Optional[int] = None) -> None:
+    """Scroll via Freefall's tagged SendInput wheel events."""
+    if is_killed():
+        return
+    pulse(label="سمير • تمرير", color="#00d4ff")
+    freefall_engine.get_backend().scroll(dy=dy, dx=dx, x=x, y=y)
+
+
+def freefall_status() -> dict:
+    return freefall_engine.get_status()
 
 
 def demo_glide() -> None:
