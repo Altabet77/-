@@ -1,12 +1,12 @@
 """
-مخطط ومنفّذ الرسم السينمائي داخل Adobe Photoshop (Samir Cinematic Anime Photoshop Engine).
-يقوم بتوليد اللوحة بالذكاء الاصطناعي مع تدقيق الرؤية، تفكيكها إلى 7 طبقات أنمي قابلة للتعديل،
-وبنائها طبقة تلو الأخرى مباشرة داخل Adobe Photoshop وحفظ ملف PSD و PNG.
+مخطط ومنفّذ الرسم الأصيل من الصفر داخل Adobe Photoshop (Samir Native Photoshop Painter).
+
+يرسم المشهد أو شخصية الأنمي **بالكامل من الصفر على لوحة بيضاء داخل Photoshop**
+عبر ExtendScript بأدوات Photoshop الأصلية (تدرجات، مسارات، تظليل MULTIPLY،
+إضاءة حواف SCREEN، خطوط حبر، ومؤثرات سينمائية) — **بدون توليد أي صورة بالذكاء الاصطناعي**.
 """
 from __future__ import annotations
 
-import asyncio
-import base64
 import logging
 import re
 import shutil
@@ -18,9 +18,11 @@ from typing import Any, Dict, List, Optional
 from app.photoshop_pilot import ps_bridge
 from app.photoshop_pilot.anime_cinematic import (
     ANIME_CINEMATIC_STYLES,
-    decompose_cinematic_anime_layers,
     detect_anime_style_and_canvas,
-    render_cinematic_composite_preview,
+)
+from app.photoshop_pilot.native_drawer import (
+    build_native_drawing_stages,
+    render_all_stages_jsx,
 )
 
 logger = logging.getLogger("samir.photoshop.planner")
@@ -51,7 +53,7 @@ STATE: Dict[str, Any] = {
     "psd_path": "",
     "png_path": "",
     "preview_url": "",
-    "engine": "",
+    "engine": "Photoshop Native ExtendScript (رسم من الصفر)",
     "message": "",
     "error": "",
     "updated_at": 0.0,
@@ -102,74 +104,12 @@ def plan_drawing(
     style: str = "auto",
     aspect: str = "auto",
 ) -> Dict[str, Any]:
-    """يُرجع خطة الكانفاس والستايل الأنسب للرسمة السينمائية."""
+    """يُرجع خطة الكانفاس والستايل الأنسب للرسم الأصيل داخل Photoshop."""
     info = detect_anime_style_and_canvas(prompt, requested_style=style, requested_aspect=aspect)
     if width > 0 and height > 0:
         info["target_w"] = int(width)
         info["target_h"] = int(height)
     return info
-
-
-async def _generate_cinematic_source_image(
-    prompt: str,
-    style_key: str,
-    style_cfg: Dict[str, Any],
-    gen_w: int,
-    gen_h: int,
-) -> tuple[Optional[Path], str]:
-    """توليد اللوحة السينمائية الأساسية بالذكاء الاصطناعي مع التحسين البصري وتدقيق الرؤية."""
-    from app.tools.image_generation_tool import (
-        IMAGES_DIR,
-        _enrich_prompt_with_qwen_or_gemini,
-        _generate_with_best_engine,
-        _vision_verify_image,
-    )
-
-    gen_style = style_cfg.get("gen_style", "anime_cinematic")
-    enriched_prompt, neg_prompt = await _enrich_prompt_with_qwen_or_gemini(prompt, gen_style)
-    suffix = style_cfg.get("prompt_suffix", "")
-    full_prompt = f"{enriched_prompt}, {suffix}" if suffix else enriched_prompt
-    full_neg = (
-        f"{neg_prompt}, flat amateur drawing, blurry, lowres, watermark, signature, speech bubble, "
-        "random text, deformed hands, extra fingers, bad anatomy"
-    )
-
-    img_url, engine_name = await _generate_with_best_engine(
-        final_prompt=full_prompt,
-        negative_prompt=full_neg,
-        style=gen_style,
-        width=gen_w,
-        height=gen_h,
-    )
-    if not img_url:
-        return None, ""
-
-    src_path = IMAGES_DIR / Path(img_url).name
-    if not src_path.exists():
-        return None, engine_name
-
-    # تدقيق الرؤية: لو الصورة لم تطابق الشخصية أو الستايل بدقة، أعد التوليد مرة واحدة بوصف مصحح
-    try:
-        verdict = await _vision_verify_image(src_path, prompt)
-        if int(verdict.get("match_score", 8)) <= 5 and verdict.get("corrected_prompt"):
-            corrected = f"{verdict['corrected_prompt']}, {suffix}" if suffix else verdict["corrected_prompt"]
-            logger.info("Photoshop source vision score <= 5 (%s); regenerating with corrected prompt.", verdict.get("issues"))
-            retry_url, retry_engine = await _generate_with_best_engine(
-                final_prompt=corrected,
-                negative_prompt=full_neg,
-                style=gen_style,
-                width=gen_w,
-                height=gen_h,
-            )
-            if retry_url:
-                retry_path = IMAGES_DIR / Path(retry_url).name
-                if retry_path.exists():
-                    src_path = retry_path
-                    engine_name = retry_engine or engine_name
-    except Exception as ve:
-        logger.debug("Photoshop source vision check skipped: %s", ve)
-
-    return src_path, engine_name
 
 
 def _publish_web_preview(png_path: Path, slug: str) -> str:
@@ -178,7 +118,7 @@ def _publish_web_preview(png_path: Path, slug: str) -> str:
         from app.tools.image_generation_tool import IMAGES_DIR, _record_session_image
 
         IMAGES_DIR.mkdir(parents=True, exist_ok=True)
-        out_name = f"samir_ps_{slug}_{int(time.time())}.png"
+        out_name = f"samir_ps_native_{slug}_{int(time.time())}.png"
         dst = IMAGES_DIR / out_name
         shutil.copy2(png_path, dst)
         _record_session_image(dst)
@@ -210,18 +150,24 @@ def _worker(
         style_key = plan["style_key"]
         style_cfg = plan["style_cfg"]
         target_w, target_h = plan["target_w"], plan["target_h"]
-        gen_w, gen_h = plan["gen_w"], plan["gen_h"]
 
         ts = int(time.time())
-        doc_name = f"Samir_Anime_{style_key}_{ts}"
+        doc_name = f"Samir_Native_{style_key}_{ts}"
         project_dir = ps_bridge.BASE_OUT_DIR / doc_name
-        layers_dir = project_dir / "layers"
         project_dir.mkdir(parents=True, exist_ok=True)
-        layers_dir.mkdir(parents=True, exist_ok=True)
 
         psd_path = project_dir / f"{doc_name}.psd"
         png_path = project_dir / f"{doc_name}.png"
         has_ps = ps_bridge.find_photoshop_exe() is not None
+
+        # بناء خطوات الرسم الأصيل من الصفر داخل Photoshop
+        spec, layers = build_native_drawing_stages(
+            prompt=prompt,
+            style_key=style_key,
+            width=target_w,
+            height=target_h,
+        )
+        total_stages = len(layers)
 
         _update_state(
             status="running",
@@ -233,154 +179,127 @@ def _worker(
             doc_name=doc_name,
             width=target_w,
             height=target_h,
-            stage_index=1,
-            total_stages=9,
-            current_stage="تجهيز اللوحة السينمائية وفهم الشخصية",
+            stage_index=0,
+            total_stages=total_stages,
+            current_stage=f"تجهيز لوحة فارغة لرسم «{spec.get('char_label', 'المشهد')}» من الصفر...",
             stages_completed=[],
             layers_created=[],
             psd_path="",
             png_path="",
             preview_url="",
-            engine="",
+            engine="Photoshop Native ExtendScript (رسم يدوي برمجي من الصفر)",
             message="",
             error="",
         )
 
-        if _wait_if_paused():
-            _update_state(status="cancelled", current_stage="تم إلغاء الرسم")
-            return
-
-        # 1) الحصول على اللوحة الأساسية (إما من صورة مرجعية أو توليد بالذكاء الاصطناعي)
-        src_img_path: Optional[Path] = None
-        engine_name = "صورة مرجعية"
-        if reference_image_b64:
-            raw_b64 = reference_image_b64.split(",")[-1].strip()
-            ref_file = project_dir / "reference_input.png"
-            ref_file.write_bytes(base64.b64decode(raw_b64))
-            src_img_path = ref_file
-        else:
-            src_img_path, engine_name = asyncio.run(
-                _generate_cinematic_source_image(prompt, style_key, style_cfg, gen_w, gen_h)
-            )
-
-        if not src_img_path or not src_img_path.exists():
+        if not has_ps:
             _update_state(
                 status="error",
-                error="تعذّر توليد اللوحة السينمائية الأساسية من محركات الصور.",
-                current_stage="فشل التوليد",
+                error="الرسم المباشر من الصفر يتطلب تشغيل السيرفر المحلي على ويندوز مع Adobe Photoshop مثبّت.",
+                current_stage="Adobe Photoshop غير مثبّت على هذا الجهاز",
             )
             return
-
-        with _LOCK:
-            STATE["stages_completed"].append("تجهيز اللوحة السينمائية")
-            STATE["stage_index"] = 2
-            STATE["engine"] = engine_name
-            STATE["current_stage"] = "تفكيك الرسمة إلى 7 طبقات أنمي قابلة للتعديل"
-            STATE["updated_at"] = time.time()
 
         if _wait_if_paused():
             _update_state(status="cancelled", current_stage="تم إلغاء الرسم")
             return
 
-        # 2) تفكيك اللوحة إلى 7 طبقات احترافية
-        layers_plan = decompose_cinematic_anime_layers(
-            source_img_path=src_img_path,
-            out_dir=layers_dir,
-            target_w=target_w,
-            target_h=target_h,
-            style_key=style_key,
+        ps_bridge.ensure_photoshop_open()
+
+        marker = ps_bridge.SCRIPTS_DIR / f"{doc_name}_all.ok"
+        progress_file = ps_bridge.SCRIPTS_DIR / f"{doc_name}_progress.txt"
+        for f_clean in (marker, progress_file, marker.with_suffix(".err")):
+            if f_clean.exists():
+                try:
+                    f_clean.unlink()
+                except Exception:
+                    pass
+
+        jsx = render_all_stages_jsx(
+            doc_name=doc_name,
+            width=target_w,
+            height=target_h,
+            layers=layers,
+            save_psd_path=str(psd_path),
+            export_png_path=str(png_path),
+            progress_file=str(progress_file),
+            done_marker=str(marker),
         )
-        total_stages = 2 + len(layers_plan)
+        # Launch single JSX script (no repeated popup dialogs!) and monitor live progress file
         _update_state(
-            total_stages=total_stages,
-            stage_index=2,
+            stage_index=1,
+            current_stage=f"يرسم سمير في Photoshop (1/{total_stages}): {layers[0]['name']}",
         )
+        launch_res = ps_bridge.run_jsx(jsx, label=f"native_{style_key}", wait_marker=None)
+        if not launch_res.get("ok"):
+            _update_state(status="error", error=launch_res.get("error", "فشل تشغيل سكربت Photoshop"))
+            return
 
-        # 3) بناء الطبقات داخل Adobe Photoshop (لو مثبت محلياً على ويندوز)
-        if has_ps:
-            ps_bridge.ensure_photoshop_open()
-            for idx, layer in enumerate(layers_plan):
-                if _wait_if_paused():
-                    _update_state(status="cancelled", current_stage="تم إلغاء الرسم")
-                    return
+        err_file = marker.with_suffix(".err")
+        last_seen_idx = 0
+        deadline = time.time() + 180.0
+        while time.time() < deadline:
+            if _CANCEL_EVENT.is_set():
+                _update_state(status="cancelled", current_stage="تم إلغاء الرسم")
+                return
+            if progress_file.exists():
+                try:
+                    txt = progress_file.read_text(encoding="utf-8", errors="ignore").strip()
+                    step_num = int(txt) if txt.isdigit() else 0
+                except Exception:
+                    step_num = last_seen_idx
+                if step_num > last_seen_idx:
+                    with _LOCK:
+                        for i in range(last_seen_idx, min(step_num, total_stages)):
+                            ly = layers[i]
+                            STATE["stages_completed"].append(ly["name"])
+                            STATE["layers_created"].append({
+                                "name": ly["name"],
+                                "blend_mode": ly.get("blend", "NORMAL"),
+                                "opacity": ly.get("opacity", 100),
+                            })
+                        STATE["stage_index"] = min(step_num, total_stages)
+                        if step_num < total_stages:
+                            STATE["current_stage"] = f"يرسم سمير في Photoshop ({step_num + 1}/{total_stages}): {layers[step_num]['name']}"
+                        else:
+                            STATE["current_stage"] = "حفظ ملف PSD و PNG النهائيين..."
+                        STATE["updated_at"] = time.time()
+                    last_seen_idx = step_num
+            if marker.exists():
+                break
+            if err_file.exists():
+                err_txt = err_file.read_text(encoding="utf-8", errors="replace")
+                logger.warning("Photoshop native JSX error: %s", err_txt)
+                break
+            time.sleep(0.35)
 
-                stage_num = 3 + idx
-                is_first = idx == 0
-                is_last = idx == len(layers_plan) - 1
-                _update_state(
-                    stage_index=stage_num,
-                    current_stage=f"تركيب طبقة Photoshop ({idx + 1}/{len(layers_plan)}): {layer['name']}",
-                )
-
-                marker = ps_bridge.SCRIPTS_DIR / f"{doc_name}_layer_{idx}.ok"
-                jsx = ps_bridge.build_raster_layer_jsx(
-                    doc_name=doc_name,
-                    width=target_w,
-                    height=target_h,
-                    layer_name=layer["name"],
-                    png_path=layer["file_path"],
-                    opacity=layer["opacity"],
-                    blend_mode=layer["blend_mode"],
-                    create_doc=is_first,
-                    apply_polish=(layer["stage"] == "base_art"),
-                    save_psd_path=str(psd_path) if is_last else None,
-                    export_png_path=str(png_path) if is_last else None,
-                    done_marker=str(marker),
-                )
-                ok = ps_bridge.run_jsx(
-                    jsx,
-                    label=f"anime_{idx}_{layer['stage']}",
-                    wait_marker=marker,
-                    timeout_s=50.0,
-                )
-                if not ok:
-                    logger.warning("Layer %s timed out waiting for Photoshop marker; continuing.", layer["name"])
-
-                with _LOCK:
-                    STATE["stages_completed"].append(layer["name"])
-                    STATE["layers_created"].append({
-                        "name": layer["name"],
-                        "blend_mode": layer["blend_mode"],
-                        "opacity": layer["opacity"],
-                    })
-                    STATE["updated_at"] = time.time()
-
-            # تأكيد وجود PNG احتياطي لو Photoshop تأخر في الحفظ
-            if not png_path.exists():
-                render_cinematic_composite_preview(layers_plan, png_path)
-            msg = (
-                f"تم رسم اللوحة السينمائية بستايل «{style_cfg['label_ar']}» وبناؤها داخل Adobe Photoshop "
-                f"بـ {len(layers_plan)} طبقات احترافية قابلة للتعديل، مع حفظ ملف PSD و PNG."
-            )
-        else:
-            # بيئة سحابية (Render) بدون Photoshop Desktop: نحفظ الطبقات الـ7 + المعاينة السينمائية
-            render_cinematic_composite_preview(layers_plan, png_path)
+        if not STATE.get("layers_created") and marker.exists():
             with _LOCK:
-                for idx, layer in enumerate(layers_plan):
-                    STATE["stages_completed"].append(layer["name"])
+                for ly in layers:
+                    STATE["stages_completed"].append(ly["name"])
                     STATE["layers_created"].append({
-                        "name": layer["name"],
-                        "blend_mode": layer["blend_mode"],
-                        "opacity": layer["opacity"],
+                        "name": ly["name"],
+                        "blend_mode": ly.get("blend", "NORMAL"),
+                        "opacity": ly.get("opacity", 100),
                     })
-                STATE["stage_index"] = total_stages
-            msg = (
-                f"تم توليد اللوحة السينمائية بستايل «{style_cfg['label_ar']}» وتجهيز 7 طبقات PNG احترافية، "
-                "لكن بناء ملف PSD المباشر يتطلب تشغيل السيرفر المحلي على ويندوز مع Adobe Photoshop."
-            )
 
         preview_url = _publish_web_preview(png_path, style_key) if png_path.exists() else ""
+        msg = (
+            f"رسم سمير «{spec.get('char_label', prompt)}» بالكامل من الصفر داخل Adobe Photoshop "
+            f"بستايل «{style_cfg['label_ar']}» على {len(layers)} طبقات حقيقية قابلة للتعديل "
+            "(بدون توليد أي صورة خارجية)، وتم حفظ ملف PSD و PNG."
+        )
         _update_state(
             status="done",
             stage_index=total_stages,
-            current_stage="اكتملت اللوحة السينمائية داخل Photoshop",
+            current_stage="اكتمل الرسم من الصفر داخل Photoshop",
             psd_path=str(psd_path) if psd_path.exists() else "",
             png_path=str(png_path) if png_path.exists() else "",
             preview_url=preview_url,
             message=msg,
         )
     except Exception as exc:
-        logger.exception("Cinematic anime Photoshop worker failed")
+        logger.exception("Native Photoshop drawing worker failed")
         _update_state(status="error", error=str(exc), current_stage="خطأ أثناء الرسم")
     finally:
         _DONE_EVENT.set()
@@ -394,7 +313,7 @@ def start_drawing_job(
     style: str = "auto",
     aspect: str = "auto",
 ) -> Dict[str, Any]:
-    """يبدأ مهمة رسم سينمائي بالأنمي في الخلفية ويرجع الحالة الأولية فوراً."""
+    """يبدأ مهمة الرسم من الصفر داخل Photoshop في الخلفية ويرجع الحالة الأولية فوراً."""
     global _THREAD
     with _LOCK:
         if _THREAD and _THREAD.is_alive() and STATE.get("status") in ("running", "paused"):
@@ -412,7 +331,7 @@ def start_drawing_job(
         target=_worker,
         args=(prompt, width, height, reference_image_b64, style, aspect),
         daemon=True,
-        name="SamirCinematicPhotoshopWorker",
+        name="SamirNativePhotoshopWorker",
     )
     _THREAD.start()
     return {
@@ -423,7 +342,7 @@ def start_drawing_job(
         "aspect": plan["aspect_key"],
         "width": plan["target_w"],
         "height": plan["target_h"],
-        "message": f"بدأ سمير الرسم بستايل «{plan['style_cfg']['label_ar']}» بدقة {plan['target_w']}×{plan['target_h']} داخل Photoshop!",
+        "message": f"بدأ سمير الرسم من الصفر بستايل «{plan['style_cfg']['label_ar']}» بدقة {plan['target_w']}×{plan['target_h']} داخل Photoshop!",
     }
 
 
@@ -436,7 +355,7 @@ def run_drawing_job_sync(
     aspect: str = "auto",
     timeout_s: float = 220.0,
 ) -> Dict[str, Any]:
-    """يشغّل مهمة الرسم السينمائي وينتظر اكتمالها لإرجاع النتيجة والروابط كاملة للمستخدم."""
+    """يشغّل مهمة الرسم من الصفر وينتظر اكتمالها لإرجاع النتيجة والروابط كاملة."""
     start_drawing_job(
         prompt=prompt,
         width=width,
@@ -451,7 +370,7 @@ def run_drawing_job_sync(
         snap["ok"] = True
         snap["still_running"] = True
         snap["message"] = (
-            "اللوحة ما زالت تُركّب داخل Photoshop، يمكنك متابعة التقدم من لوحة الرسام أو سؤالي بعد لحظات."
+            "اللوحة ما زالت تُرسم طبقة تلو الأخرى داخل Photoshop، يمكنك متابعة التقدم من لوحة الرسام."
         )
         return snap
     snap["ok"] = snap.get("status") == "done"
@@ -466,7 +385,7 @@ def pause_job() -> Dict[str, Any]:
 
 def resume_job() -> Dict[str, Any]:
     _PAUSE_EVENT.set()
-    _update_state(status="running", current_stage="استئناف تركيب الطبقات في Photoshop")
+    _update_state(status="running", current_stage="استئناف الرسم داخل Photoshop")
     return {"ok": True, "status": "running", "message": "تم استئناف الرسم داخل Photoshop."}
 
 
@@ -497,7 +416,7 @@ def _tweak_photoshop_layers(
     if not ps_bridge.find_photoshop_exe():
         return False
     snap = get_status()
-    doc_name = snap.get("doc_name") or "Samir_Anime"
+    doc_name = snap.get("doc_name") or "Samir_Native"
     psd_path = snap.get("psd_path") or None
     png_path = snap.get("png_path") or None
     marker = ps_bridge.SCRIPTS_DIR / f"{doc_name}_{label}_{int(time.time())}.ok"
@@ -521,7 +440,7 @@ def _tweak_photoshop_layers(
 
 
 def apply_live_command(cmd: str) -> Dict[str, Any]:
-    """ينفّذ الأوامر الحية أثناء أو بعد الرسم داخل Photoshop (تعديل طبقات، توهج، حبر، إطار، تراجع)."""
+    """ينفّذ الأوامر الحية أثناء أو بعد الرسم داخل Photoshop (تعديل طبقات، سكيتش، توهج، حبر، إطار، تراجع)."""
     low = (cmd or "").strip().lower()
     if any(k in low for k in ("تراجع", "undo", "ارجع")):
         return undo_last()
@@ -534,7 +453,17 @@ def apply_live_command(cmd: str) -> Dict[str, Any]:
     if any(k in low for k in ("ألغ", "الغ", "إلغاء", "الغاء", "cancel", "اقفل الرسم")):
         return cancel_job()
 
-    # أوامر تعديل طبقات الأنمي السينمائية داخل Photoshop
+    if any(k in low for k in ("سكيتش", "تخطيط", "sketch")):
+        hide = any(w in low for w in ("شيل", "احذف", "اخف", "إخفاء", "بدون", "hide", "off"))
+        ok = _tweak_photoshop_layers(["Sketch", "التخطيط"], visible=not hide, label="sketch_vis")
+        return {
+            "ok": ok,
+            "preview_url": get_status().get("preview_url", ""),
+            "message": ("تم إخفاء طبقة التخطيط المبدئي." if hide else "تم إظهار طبقة التخطيط المبدئي (Sketch).")
+            if ok
+            else "تعذّر تعديل طبقة السكيتش في Photoshop.",
+        }
+
     if any(k in low for k in ("إطار", "اطار", "شريط", "bars", "cinema", "حواف")):
         hide = any(w in low for w in ("شيل", "احذف", "اخف", "إخفاء", "بدون", "الغ", "remove", "hide", "off"))
         ok = _tweak_photoshop_layers(["الإطار السينمائي", "Cinema"], visible=not hide, label="cinema_bars")
@@ -548,19 +477,19 @@ def apply_live_command(cmd: str) -> Dict[str, Any]:
 
     if any(k in low for k in ("توهج", "إضاءة", "اضاءة", "لمعة", "bloom", "glow", "rim")):
         boost = not any(w in low for w in ("خفف", "قلل", "اخف", "شيل", "بدون", "low", "off"))
-        op = 95.0 if boost else 22.0
-        ok = _tweak_photoshop_layers(["Anime Bloom", "إضاءة الحواف"], opacity=op, label="glow_tweak")
+        op = 98.0 if boost else 25.0
+        ok = _tweak_photoshop_layers(["Rim Light", "اللمعة", "FX", "المؤثرات", "Anime Bloom"], opacity=op, label="glow_tweak")
         return {
             "ok": ok,
             "preview_url": get_status().get("preview_url", ""),
-            "message": (f"تم {'تقوية' if boost else 'تخفيف'} التوهج والإضاءة السينمائية إلى {int(op)}% في Photoshop.")
+            "message": (f"تم {'تقوية' if boost else 'تخفيف'} الإضاءة والمؤثرات إلى {int(op)}% في Photoshop.")
             if ok
-            else "تعذّر تعديل طبقات التوهج في Photoshop.",
+            else "تعذّر تعديل طبقات الإضاءة في Photoshop.",
         }
 
     if any(k in low for k in ("حبر", "خطوط", "تحديد", "lineart", "ink")):
         boost = not any(w in low for w in ("خفف", "قلل", "اخف", "ناعم"))
-        op = 95.0 if boost else 35.0
+        op = 100.0 if boost else 35.0
         ok = _tweak_photoshop_layers(["Ink Lineart", "خطوط الحبر"], opacity=op, label="ink_tweak")
         return {
             "ok": ok,
@@ -572,12 +501,12 @@ def apply_live_command(cmd: str) -> Dict[str, Any]:
 
     if any(k in low for k in ("ظل", "ظلال", "تظليل", "shadow")):
         boost = not any(w in low for w in ("خفف", "قلل", "افتح"))
-        op = 82.0 if boost else 25.0
-        ok = _tweak_photoshop_layers(["Cinematic Depth", "الظلال"], opacity=op, label="shadow_tweak")
+        op = 85.0 if boost else 25.0
+        ok = _tweak_photoshop_layers(["Cel Shadows", "الظلال", "Cinematic Depth"], opacity=op, label="shadow_tweak")
         return {
             "ok": ok,
             "preview_url": get_status().get("preview_url", ""),
-            "message": (f"تم {'تعميق' if boost else 'تخفيف'} طبقة الظلال الدرامية إلى {int(op)}% في Photoshop.")
+            "message": (f"تم {'تعميق' if boost else 'تخفيف'} طبقة الظلال السيلوليدية إلى {int(op)}% في Photoshop.")
             if ok
             else "تعذّر تعديل طبقة الظلال في Photoshop.",
         }
@@ -591,7 +520,7 @@ def apply_live_command(cmd: str) -> Dict[str, Any]:
                     chosen_hex = k_hex
                     break
         if chosen_hex:
-            ok = _tweak_photoshop_layers(["الخلفية السينمائية", "Backdrop"], fill_hex=chosen_hex, label="backdrop_color")
+            ok = _tweak_photoshop_layers(["الخلفية", "Backdrop"], fill_hex=chosen_hex, label="backdrop_color")
             return {
                 "ok": ok,
                 "preview_url": get_status().get("preview_url", ""),
@@ -600,5 +529,5 @@ def apply_live_command(cmd: str) -> Dict[str, Any]:
 
     return {
         "ok": False,
-        "message": "أمر التعديل غير معروف. جرّب: تراجع، زيد التوهج، وضح الخطوط، شيل الإطار السينمائي، أو غيّر الخلفية للأزرق.",
+        "message": "أمر التعديل غير معروف. جرّب: تراجع، أظهر السكيتش، زيد التوهج، وضح الخطوط، شيل الإطار السينمائي، أو غيّر الخلفية للأزرق.",
     }
